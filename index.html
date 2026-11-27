@@ -3,6 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#060b14">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="NEFA OS">
+    <link rel="manifest" id="pwa-manifest-link">
+    <link rel="apple-touch-icon" id="pwa-apple-icon">
     <title>NEFA LiveWork OS v3.0 // Team + WhatsApp Real</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -195,7 +201,7 @@
                             <span id="qr-status-pill" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[10px]">LISTO</span>
                         </div>
 
-                        <!-- Botón Switch Principal 1-Clic para Ariel -->
+                        <!-- Botón Switch Principal 1-Clic -->
                         <div class="flex items-center justify-between bg-slate-950/80 p-3 rounded-xl border border-slate-800">
                             <div>
                                 <p class="text-xs font-bold text-white">Activar Vinculación QR</p>
@@ -206,7 +212,7 @@
                             </button>
                         </div>
 
-                        <!-- Configuración avanzada colapsable (oculta para usuarios normales) -->
+                        <!-- Configuración avanzada colapsable -->
                         <details class="text-[11px] text-slate-400">
                             <summary class="cursor-pointer hover:text-sky-400 font-mono select-none">⚙️ Configurar servidor nube / local</summary>
                             <div class="pt-2">
@@ -281,6 +287,10 @@
 
             <!-- Controles Derecha -->
             <div class="flex items-center gap-2 shrink-0">
+                <button id="install-pwa-btn" class="hidden px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500/20 to-emerald-500/20 hover:from-sky-500/30 hover:to-emerald-500/30 border border-sky-400/40 text-sky-300 text-xs font-bold items-center gap-1.5 transition cursor-pointer" title="Instalar NEFA LiveWork OS como App">
+                    <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span class="hidden sm:inline">Instalar App</span>
+                </button>
                 <button id="toggle-right-panel-btn" class="xl:hidden p-2 rounded-xl bg-slate-800/80 text-sky-400 hover:bg-slate-700" title="Archivos y Tareas">
                     <i data-lucide="folder-kanban" class="w-4 h-4"></i>
                 </button>
@@ -527,7 +537,44 @@
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdsZGlraHZyamdlZGdqc2ducXVqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3ODE2MTUsImV4cCI6MjExMTM1NzYxNX0.QqvshNeYXhUJYEcmVquC9RDNakQuHGJyUFKbQ6S8gv0';
         const supabaseClient = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
-        // 2. SONIDOS RETRO-TECH
+        async function uploadToSupabaseStorage(file) {
+            if (!supabaseClient) return null;
+            try {
+                const fileExt = file.name.split('.').pop();
+                const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+                const filePath = `workspace/${fileName}`;
+
+                const { error } = await supabaseClient.storage
+                    .from('nefa-drive')
+                    .upload(filePath, file, { cacheControl: '3600', upsert: false });
+
+                if (error) return null;
+
+                const { data: publicUrlData } = supabaseClient.storage
+                    .from('nefa-drive')
+                    .getPublicUrl(filePath);
+
+                return publicUrlData.publicUrl;
+            } catch (err) {
+                return null;
+            }
+        }
+
+        async function persistMessageToSupabase(chatId, msgObj) {
+            if (!supabaseClient) return;
+            try {
+                await supabaseClient.from('nefa_messages').insert([{
+                    chat_id: chatId,
+                    sender: msgObj.sender,
+                    role: msgObj.role,
+                    content: msgObj.text,
+                    attachment_url: msgObj.attachment ? msgObj.attachment.url : null,
+                    attachment_name: msgObj.attachment ? msgObj.attachment.name : null
+                }]);
+            } catch (e) {}
+        }
+
+        // 2. SOUND ENGINE
         const SoundEngine = {
             initialized: false,
             async init() {
@@ -559,6 +606,7 @@
                     membrane.triggerAttackRelease("C2", "32n", now);
                     membrane.triggerAttackRelease("G1", "32n", now + 0.08);
                     membrane.triggerAttackRelease("C2", "32n", now + 0.16);
+                    membrane.triggerAttackRelease("G1", "32n", now + 0.24);
                 } catch (e) {}
             },
             async playSend() {
@@ -577,27 +625,28 @@
         // 3. ESTADO GLOBAL DE LA APP
         const AppState = {
             currentUser: {
-                name: localStorage.getItem('nefa_username') || 'Operador NEFA',
-                role: localStorage.getItem('nefa_role') || 'Desarrollo',
-                status: 'online'
+                name: 'Usuario NEFA',
+                role: 'Equipo',
+                status: 'online',
+                sessionKey: 'default'
             },
-            workspaceMode: 'team', // 'team' | 'whatsapp'
+            appMode: 'team', // 'team' | 'wa'
             activeChatId: 'chan-general',
-            bridgeUrl: localStorage.getItem('nefa_bridge_url') || 'https://nefa-whatsapp-bridge.onrender.com',
+            clientFilter: 'pendiente',
+            bridgeUrl: localStorage.getItem('nefa_wa_bridge_url') || 'https://nefa-whatsapp-bridge.onrender.com',
             waConnected: false,
             pendingAttachment: null,
             channels: [
-                { id: 'chan-general', name: 'general-hq', desc: 'Canal general del equipo NEFA', unread: 0 },
-                { id: 'chan-dev', name: 'desarrollo-core', desc: 'Arquitectura, código y despliegues', unread: 0 },
-                { id: 'chan-soporte', name: 'operaciones-clientes', desc: 'Coordinación de casos y entregas', unread: 0 }
+                { id: 'chan-general', name: 'general-hq', desc: 'Sincronización global del equipo', unread: 0 },
+                { id: 'chan-dev', name: 'desarrollo-core', desc: 'Deploys, APIs y arquitectura NEFA', unread: 0 },
+                { id: 'chan-clientes', name: 'soporte-whatsapp', desc: 'Coordinación de atención al cliente', unread: 0 }
             ],
-            clientFilter: 'pendiente',
             clients: [
                 {
-                    id: 'cli-1',
-                    name: 'Jose Vitor 🛵',
+                    id: 'cli-demo-1',
+                    name: 'Jose Vitor 🚴',
                     phone: '+157840064934021',
-                    status: 'pendiente',
+                    status: 'en_curso',
                     product: 'Maquinas electricas portatiles',
                     weight: '16.5 kg',
                     volume: '-',
@@ -608,45 +657,52 @@
                     duties: 0,
                     taxes: 0,
                     total: 70,
-                    lastNote: '¿Revisaste cotización?'
+                    last_note: '📁 Maquinas electricas portatiles',
+                    updated_at: '08:41 a. m.'
                 },
                 {
-                    id: 'cli-2',
+                    id: 'cli-demo-2',
                     name: 'Ivan Felipe',
-                    phone: '+5493514889922',
-                    status: 'en_curso',
+                    phone: '+5491145829012',
+                    status: 'pendiente',
                     product: 'Repuestos industriales CNC',
                     weight: '42.0 kg',
-                    volume: '0.28 m³',
+                    volume: '0.35 m³',
                     modality: 'all_inclusive',
                     fob: 450,
                     freight: 120,
                     insurance: 15,
                     duties: 45,
-                    taxes: 30,
-                    total: 660,
-                    lastNote: 'Hola Ivan, ¿pudiste revisar la cotización?'
+                    taxes: 60,
+                    total: 690,
+                    last_note: 'Hola Ivan, ¿pudiste revisar la cotiz...',
+                    updated_at: '10:33 a. m.'
                 },
                 {
-                    id: 'cli-3',
+                    id: 'cli-demo-3',
                     name: 'Fran',
-                    phone: '+5491165432100',
+                    phone: '+5493516728190',
                     status: 'finalizado',
-                    product: 'Insumos electrónicos',
+                    product: 'Componentes electrónicos lote #4',
                     weight: '8.2 kg',
-                    volume: '0.05 m³',
-                    modality: 'door_to_door',
+                    volume: '0.08 m³',
+                    modality: 'all_inclusive',
                     fob: 210,
                     freight: 55,
                     insurance: 10,
-                    duties: 20,
-                    taxes: 15,
-                    total: 310,
-                    lastNote: 'Un gusto • 📁 mi envio'
+                    duties: 0,
+                    taxes: 0,
+                    total: 275,
+                    last_note: '📁 mi envio',
+                    updated_at: '02:08 p. m.'
                 }
             ],
-            whatsappContacts: JSON.parse(localStorage.getItem('nefa_wa_contacts') || '[]'),
-            messages: {},
+            whatsappContacts: [],
+            messages: {
+                'chan-general': [],
+                'chan-dev': [],
+                'chan-clientes': []
+            },
             sharedFiles: [],
             tasks: []
         };
@@ -655,6 +711,7 @@
         function showMsnPopup({ title, subtitle, message, avatarText = 'NE', statusColor = 'bg-emerald-400', chatId = null, mode = null }) {
             const container = document.getElementById('msn-toast-container');
             if (!container) return;
+
             SoundEngine.playMsnToast();
 
             const toast = document.createElement('div');
@@ -663,7 +720,9 @@
                 <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-sky-400 to-emerald-400"></div>
                 <div class="flex items-start gap-3">
                     <div class="relative shrink-0">
-                        <div class="w-10 h-10 rounded-xl bg-slate-900 border border-sky-400/40 flex items-center justify-center font-bold text-xs text-sky-300">${avatarText}</div>
+                        <div class="w-10 h-10 rounded-xl bg-slate-900 border border-sky-400/40 flex items-center justify-center font-bold text-xs text-sky-300">
+                            ${avatarText}
+                        </div>
                         <span class="absolute -bottom-1 -right-1 w-3 h-3 rounded-full ${statusColor} border-2 border-slate-900"></span>
                     </div>
                     <div class="min-w-0 flex-1">
@@ -678,116 +737,149 @@
             `;
 
             toast.addEventListener('click', () => {
-                if (mode) switchWorkspaceMode(mode);
+                if (mode) switchAppMode(mode);
                 if (chatId) selectChat(chatId);
                 toast.remove();
             });
 
             container.appendChild(toast);
+
             setTimeout(() => {
                 toast.style.opacity = '0';
+                toast.style.transform = 'translateY(10px)';
+                toast.style.transition = 'all 0.3s ease';
                 setTimeout(() => toast.remove(), 300);
             }, 5000);
         }
 
-        // 5. CARGA Y SINCRONIZACIÓN REAL CON SUPABASE
-        async function initSupabaseData() {
-            if (!supabaseClient) return;
+        // 5. CAMBIO DE APARTADO (TRABAJO EQUIPO VS WHATSAPP REAL)
+        function switchAppMode(mode) {
+            AppState.appMode = mode;
+            const teamBtn = document.getElementById('mode-team-btn');
+            const waBtn = document.getElementById('mode-wa-btn');
+            const teamSidebar = document.getElementById('sidebar-team-section');
+            const waSidebar = document.getElementById('sidebar-wa-section');
 
-            // Cargar canales
-            const { data: dbChannels } = await supabaseClient.from('nefa_channels').select('*');
-            if (dbChannels && dbChannels.length > 0) {
-                AppState.channels = dbChannels.map(c => ({ id: c.id, name: c.name, desc: c.description || '', unread: 0 }));
-            }
+            if (mode === 'team') {
+                teamBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-500/25 text-sky-300 border border-sky-400/40 flex items-center gap-1.5 transition cursor-pointer';
+                waBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-emerald-300 flex items-center gap-1.5 transition cursor-pointer relative';
+                teamSidebar.classList.remove('hidden');
+                waSidebar.classList.add('hidden');
 
-            // Cargar mensajes históricos
-            const { data: dbMessages } = await supabaseClient
-                .from('nefa_messages')
-                .select('*')
-                .order('created_at', { ascending: true })
-                .limit(200);
+                if (!AppState.activeChatId.startsWith('chan-')) {
+                    selectChat(AppState.channels[0]?.id || 'chan-general');
+                }
+            } else {
+                waBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/25 text-emerald-300 border border-emerald-400/40 flex items-center gap-1.5 transition cursor-pointer relative';
+                teamBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-sky-300 flex items-center gap-1.5 transition cursor-pointer';
+                waSidebar.classList.remove('hidden');
+                teamSidebar.classList.add('hidden');
 
-            if (dbMessages) {
-                dbMessages.forEach(row => {
-                    if (!AppState.messages[row.chat_id]) AppState.messages[row.chat_id] = [];
-                    const isMe = row.sender === AppState.currentUser.name;
-                    const time = new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                    const isImg = row.attachment_url && /\.(jpg|jpeg|png|gif|webp)$/i.test(row.attachment_name || '');
-
-                    AppState.messages[row.chat_id].push({
-                        id: row.id,
-                        sender: row.sender,
-                        role: row.role,
-                        time,
-                        text: row.content,
-                        isMe,
-                        avatarText: row.sender.substring(0, 2).toUpperCase(),
-                        attachment: row.attachment_url ? {
-                            type: isImg ? 'image' : 'doc',
-                            name: row.attachment_name || 'Archivo adjunto',
-                            url: row.attachment_url
-                        } : null
-                    });
-
-                    if (row.attachment_url) {
-                        AppState.sharedFiles.unshift({
-                            id: row.id,
-                            type: isImg ? 'image' : 'doc',
-                            name: row.attachment_name || 'Archivo',
-                            size: 'Nube',
-                            url: row.attachment_url,
-                            uploader: row.sender
-                        });
+                if (AppState.whatsappContacts.length > 0) {
+                    if (!AppState.activeChatId.startsWith('wa-')) {
+                        selectChat(AppState.whatsappContacts[0].id);
                     }
-                });
+                } else {
+                    AppState.activeChatId = '';
+                    document.getElementById('active-chat-title').textContent = 'WhatsApp Real';
+                    document.getElementById('active-chat-badge').textContent = 'WA BRIDGE';
+                    document.getElementById('active-chat-badge').className = 'px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+                    document.getElementById('active-chat-subtitle').textContent = 'Inicia un chat por número o espera mensajes entrantes';
+                    renderMessages();
+                }
             }
+            renderSidebar(document.getElementById('contact-search').value);
+        }
 
-            // Cargar tareas
-            const { data: dbTasks } = await supabaseClient.from('nefa_tasks').select('*').order('created_at', { ascending: false });
-            if (dbTasks) {
-                AppState.tasks = dbTasks.map(t => ({ id: t.id, text: t.title, done: t.is_done }));
+        // 6. CARGA Y REALTIME DESDE SUPABASE
+        async function loadInitialSupabaseData() {
+            if (!supabaseClient) return;
+            try {
+                // Cargar canales
+                const { data: channelsData } = await supabaseClient.from('nefa_channels').select('*').order('created_at', { ascending: true });
+                if (channelsData && channelsData.length > 0) {
+                    AppState.channels = channelsData.map(c => ({ id: c.id, name: c.name, desc: c.description || '', unread: 0 }));
+                }
+
+                // Cargar mensajes recientes
+                const { data: msgsData } = await supabaseClient.from('nefa_messages').select('*').order('created_at', { ascending: true }).limit(200);
+                if (msgsData) {
+                    msgsData.forEach(row => {
+                        if (!AppState.messages[row.chat_id]) AppState.messages[row.chat_id] = [];
+                        const time = row.created_at ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+                        AppState.messages[row.chat_id].push({
+                            id: row.id,
+                            sender: row.sender,
+                            role: row.role,
+                            time,
+                            text: row.content,
+                            isMe: row.sender === AppState.currentUser.name,
+                            attachment: row.attachment_url ? {
+                                type: /\.(jpg|jpeg|png|gif|webp)$/i.test(row.attachment_name || '') ? 'image' : 'doc',
+                                name: row.attachment_name || 'Archivo adjunto',
+                                url: row.attachment_url
+                            } : null
+                        });
+
+                        // Si es un chat de WhatsApp guardado, asegurar que aparezca en la lista de contactos WA
+                        if (row.chat_id.startsWith('wa-') && !AppState.whatsappContacts.find(c => c.id === row.chat_id)) {
+                            const phone = row.chat_id.replace('wa-', '');
+                            AppState.whatsappContacts.push({
+                                id: row.chat_id,
+                                name: row.sender !== AppState.currentUser.name ? row.sender : `+${phone}`,
+                                phone: phone,
+                                status: 'online',
+                                subtext: `+${phone}`,
+                                unread: 0
+                            });
+                        }
+
+                        // Agregar archivos a la galería del Drive
+                        if (row.attachment_url) {
+                            const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(row.attachment_name || '');
+                            AppState.sharedFiles.unshift({
+                                id: row.id,
+                                type: isImg ? 'image' : 'doc',
+                                name: row.attachment_name || 'Archivo',
+                                size: 'Cloud',
+                                url: row.attachment_url,
+                                uploader: row.sender
+                            });
+                        }
+                    });
+                }
+
+                // Cargar tareas
+                const { data: tasksData } = await supabaseClient.from('nefa_tasks').select('*').order('created_at', { ascending: false });
+                if (tasksData) {
+                    AppState.tasks = tasksData.map(t => ({ id: t.id, text: t.title, done: t.is_done }));
+                }
+
+                // Cargar clientes / fichas
+                const { data: clientsData } = await supabaseClient.from('nefa_clients').select('*').order('created_at', { ascending: false });
+                if (clientsData && clientsData.length > 0) {
+                    AppState.clients = clientsData;
+                }
+
+                renderSidebar();
+                renderMessages();
+                renderWorkspaceFiles();
+                renderTasks();
+            } catch (err) {
+                console.warn('Error cargando Supabase:', err);
             }
+        }
 
-            // Cargar clientes y cotizaciones desde Supabase
-            const { data: dbClients } = await supabaseClient.from('nefa_clients').select('*').order('created_at', { ascending: false });
-            if (dbClients && dbClients.length > 0) {
-                AppState.clients = dbClients.map(c => ({
-                    id: c.id,
-                    name: c.name,
-                    phone: c.phone || '',
-                    status: c.status || 'pendiente',
-                    product: c.product,
-                    weight: c.weight || '-',
-                    volume: c.volume || '-',
-                    modality: c.modality || 'all_inclusive',
-                    fob: Number(c.fob || 0),
-                    freight: Number(c.freight || 0),
-                    insurance: Number(c.insurance || 0),
-                    duties: Number(c.duties || 0),
-                    taxes: Number(c.taxes || 0),
-                    total: Number(c.total || 0),
-                    lastNote: c.last_note || ''
-                }));
-            }
-
-            renderSidebar();
-            renderClientsCards();
-            renderMessages();
-            renderWorkspaceFiles();
-            renderTasks();
-
-            // Suscripción en tiempo real a mensajes nuevos del equipo
+        function subscribeSupabaseRealtime() {
+            if (!supabaseClient) return;
             supabaseClient
                 .channel('nefa-live-channel')
                 .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'nefa_messages' }, payload => {
                     const row = payload.new;
-                    // Evitar duplicar mis propios mensajes recién insertados
-                    if (row.sender === AppState.currentUser.name) return;
+                    if (row.sender === AppState.currentUser.name) return; // Ya renderizado localmente
 
                     if (!AppState.messages[row.chat_id]) AppState.messages[row.chat_id] = [];
                     const time = new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                    const isImg = row.attachment_url && /\.(jpg|jpeg|png|gif|webp)$/i.test(row.attachment_name || '');
-
                     AppState.messages[row.chat_id].push({
                         id: row.id,
                         sender: row.sender,
@@ -795,10 +887,9 @@
                         time,
                         text: row.content,
                         isMe: false,
-                        avatarText: row.sender.substring(0, 2).toUpperCase(),
                         attachment: row.attachment_url ? {
-                            type: isImg ? 'image' : 'doc',
-                            name: row.attachment_name,
+                            type: /\.(jpg|jpeg|png|gif|webp)$/i.test(row.attachment_name || '') ? 'image' : 'doc',
+                            name: row.attachment_name || 'Archivo adjunto',
                             url: row.attachment_url
                         } : null
                     });
@@ -809,97 +900,17 @@
                         const ch = AppState.channels.find(c => c.id === row.chat_id);
                         if (ch) ch.unread = (ch.unread || 0) + 1;
                         renderSidebar();
+                        showMsnPopup({
+                            title: row.sender,
+                            subtitle: `Mensaje en ${row.chat_id}`,
+                            message: row.content || 'Envió un archivo adjunto',
+                            avatarText: row.sender.substring(0, 2).toUpperCase(),
+                            chatId: row.chat_id,
+                            mode: row.chat_id.startsWith('wa-') ? 'wa' : 'team'
+                        });
                     }
-
-                    showMsnPopup({
-                        title: row.sender,
-                        subtitle: `Mensaje en #${row.chat_id.replace('chan-', '')}`,
-                        message: row.content || 'Envió un archivo adjunto',
-                        avatarText: row.sender.substring(0, 2).toUpperCase(),
-                        chatId: row.chat_id,
-                        mode: 'team'
-                    });
                 })
                 .subscribe();
-        }
-
-        async function uploadToSupabaseStorage(file) {
-            if (!supabaseClient) return null;
-            try {
-                const fileExt = file.name.split('.').pop();
-                const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-                const filePath = `workspace/${fileName}`;
-
-                const { error } = await supabaseClient.storage
-                    .from('nefa-drive')
-                    .upload(filePath, file, { cacheControl: '3600', upsert: false });
-
-                if (error) return null;
-                const { data } = supabaseClient.storage.from('nefa-drive').getPublicUrl(filePath);
-                return data.publicUrl;
-            } catch (e) {
-                return null;
-            }
-        }
-
-        async function persistMessageToSupabase(chatId, msgObj) {
-            if (!supabaseClient) return;
-            await supabaseClient.from('nefa_messages').insert([{
-                chat_id: chatId,
-                sender: msgObj.sender,
-                role: msgObj.role,
-                content: msgObj.text,
-                attachment_url: msgObj.attachment ? msgObj.attachment.url : null,
-                attachment_name: msgObj.attachment ? msgObj.attachment.name : null
-            }]);
-        }
-
-        // 6. CAMBIO ENTRE APARTADO TRABAJO EQUIPO Y APARTADO WHATSAPP
-        function switchWorkspaceMode(mode) {
-            AppState.workspaceMode = mode;
-            const teamBtn = document.getElementById('mode-team-btn');
-            const waBtn = document.getElementById('mode-wa-btn');
-            const teamSide = document.getElementById('sidebar-team-section');
-            const waSide = document.getElementById('sidebar-wa-section');
-
-            if (mode === 'team') {
-                teamBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-500/25 text-sky-300 border border-sky-400/40 flex items-center gap-1.5 transition cursor-pointer';
-                waBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-emerald-300 flex items-center gap-1.5 transition cursor-pointer relative';
-                teamSide.classList.remove('hidden');
-                waSide.classList.add('hidden');
-                if (!AppState.activeChatId.startsWith('chan-')) {
-                    selectChat(AppState.channels[0]?.id || 'chan-general');
-                }
-            } else {
-                waBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/25 text-emerald-300 border border-emerald-400/40 flex items-center gap-1.5 transition cursor-pointer relative';
-                teamBtn.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-sky-300 flex items-center gap-1.5 transition cursor-pointer';
-                waSide.classList.remove('hidden');
-                teamSide.classList.add('hidden');
-                if (AppState.whatsappContacts.length > 0 && !AppState.activeChatId.startsWith('wa-')) {
-                    selectChat(AppState.whatsappContacts[0].id);
-                } else if (AppState.whatsappContacts.length === 0) {
-                    renderEmptyWhatsAppPrompt();
-                }
-            }
-            renderSidebar();
-        }
-
-        function renderEmptyWhatsAppPrompt() {
-            document.getElementById('active-chat-title').textContent = 'WhatsApp Web Bridge';
-            document.getElementById('active-chat-badge').textContent = 'WHATSAPP REAL';
-            document.getElementById('active-chat-subtitle').textContent = 'Inicia un chat por número o espera mensajes entrantes';
-            document.getElementById('chat-messages-container').innerHTML = `
-                <div class="h-full flex flex-col items-center justify-center text-center p-6 space-y-3">
-                    <div class="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
-                        <i data-lucide="smartphone" class="w-7 h-7"></i>
-                    </div>
-                    <h3 class="text-base font-bold text-white">Bandeja de WhatsApp Lista</h3>
-                    <p class="text-xs text-slate-400 max-w-sm">
-                        Haz clic en <strong>"Nuevo Chat por Número"</strong> en el panel izquierdo para escribir a cualquier contacto real, o espera a que te escriban a tu teléfono vinculado.
-                    </p>
-                </div>
-            `;
-            lucide.createIcons();
         }
 
         // 7. RENDERIZADO DE UI
@@ -916,7 +927,7 @@
             if (channel) {
                 channel.unread = 0;
                 titleEl.textContent = `#${channel.name}`;
-                badgeEl.textContent = 'EQUIPO SLACK';
+                badgeEl.textContent = 'EQUIPO';
                 badgeEl.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono bg-sky-500/20 text-sky-300 border border-sky-400/30';
                 subtitleEl.textContent = channel.desc;
                 iconEl.innerHTML = `<i data-lucide="hash" class="w-5 h-5"></i>`;
@@ -925,8 +936,8 @@
                 titleEl.textContent = contact.name;
                 badgeEl.textContent = 'WHATSAPP REAL';
                 badgeEl.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
-                subtitleEl.textContent = `Teléfono: +${contact.phone}`;
-                iconEl.innerHTML = `<span class="font-bold text-xs text-emerald-300">${contact.name.substring(0,2).toUpperCase()}</span>`;
+                subtitleEl.textContent = `Número: +${contact.phone}`;
+                iconEl.innerHTML = `<i data-lucide="smartphone" class="w-5 h-5 text-emerald-400"></i>`;
             }
 
             document.getElementById('left-sidebar').classList.add('-translate-x-[120%]');
@@ -958,20 +969,19 @@
                 }).join('');
 
             waList.innerHTML = AppState.whatsappContacts
-                .filter(w => w.name.toLowerCase().includes(query) || w.phone.includes(query))
+                .filter(w => w.name.toLowerCase().includes(query) || (w.phone && w.phone.includes(query)))
                 .map(w => {
                     const isActive = AppState.activeChatId === w.id;
                     return `
                         <li>
                             <button onclick="selectChat('${w.id}')" class="w-full flex items-center justify-between p-2 rounded-xl text-left transition cursor-pointer ${isActive ? 'bg-emerald-500/15 border border-emerald-400/40' : 'hover:bg-slate-800/60'}">
                                 <div class="flex items-center gap-2.5 min-w-0">
-                                    <div class="relative shrink-0 w-8 h-8 rounded-lg bg-slate-900 border border-emerald-500/40 flex items-center justify-center font-bold text-xs text-emerald-400">
-                                        ${w.name.substring(0,2).toUpperCase()}
-                                        <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900"></span>
+                                    <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold text-xs flex items-center justify-center shrink-0">
+                                        ${w.name.substring(0, 2).toUpperCase()}
                                     </div>
                                     <div class="min-w-0">
                                         <p class="text-xs font-semibold text-slate-200 truncate">${w.name}</p>
-                                        <p class="text-[10px] font-mono text-slate-400 truncate">+${w.phone}</p>
+                                        <p class="text-[10px] text-slate-400 truncate">+${w.phone}</p>
                                     </div>
                                 </div>
                                 ${w.unread > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-bold text-[10px] shrink-0">${w.unread}</span>` : ''}
@@ -979,18 +989,66 @@
                         </li>
                     `;
                 }).join('');
+
+            renderClientsCards(query);
+        }
+
+        function renderClientsCards(query = '') {
+            const container = document.getElementById('clients-cards-list');
+            if (!container) return;
+
+            const filtered = AppState.clients.filter(c =>
+                c.status === AppState.clientFilter &&
+                (c.name.toLowerCase().includes(query) || (c.product && c.product.toLowerCase().includes(query)))
+            );
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<p class="text-[11px] text-slate-500 text-center py-3">Sin clientes en este estado</p>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(c => `
+                <div onclick="openClientDetailModal('${c.id}')" class="p-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800/90 border border-slate-700/80 hover:border-sky-400/50 transition cursor-pointer space-y-1.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <div class="w-7 h-7 rounded-full bg-indigo-500/25 border border-indigo-400/40 text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0">
+                                ${c.name.trim().substring(0, 1).toUpperCase()}
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-white truncate">${c.name}</p>
+                                <p class="text-[10px] text-slate-400">${c.updated_at || 'Hoy'}</p>
+                            </div>
+                        </div>
+                        <span class="text-[10px] font-mono text-amber-400 font-bold shrink-0">USD ${c.total || 0}</span>
+                    </div>
+                    <p class="text-[11px] text-sky-300 truncate flex items-center gap-1">
+                        <span>📁</span> <span class="truncate">${c.product}</span>
+                    </p>
+                </div>
+            `).join('');
         }
 
         function renderMessages() {
             const container = document.getElementById('chat-messages-container');
-            const msgs = AppState.messages[AppState.activeChatId] || [];
+            if (!AppState.activeChatId) {
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center text-slate-400 p-6 space-y-2">
+                        <i data-lucide="smartphone" class="w-10 h-10 text-emerald-400/50"></i>
+                        <p class="text-sm font-semibold text-white">Apartado WhatsApp Real</p>
+                        <p class="text-xs max-w-sm text-slate-400">Haz clic en <strong>"Nuevo Chat por Número"</strong> en el menú izquierdo para enviar un WhatsApp real o aguarda a que entren mensajes.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
 
+            const msgs = AppState.messages[AppState.activeChatId] || [];
             if (msgs.length === 0) {
                 container.innerHTML = `
                     <div class="h-full flex flex-col items-center justify-center text-center text-slate-500 p-6">
                         <i data-lucide="messages-square" class="w-10 h-10 text-sky-500/40 mb-2"></i>
-                        <p class="text-sm font-medium text-slate-300">Aún no hay mensajes aquí</p>
-                        <p class="text-xs mt-1">Escribe el primer mensaje o adjunta un archivo para comenzar.</p>
+                        <p class="text-sm font-medium text-slate-300">Conversación vacía</p>
+                        <p class="text-xs mt-1">Escribe el primer mensaje abajo.</p>
                     </div>
                 `;
                 lucide.createIcons();
@@ -1015,17 +1073,13 @@
                         attachmentHtml = `
                             <div class="mt-2 rounded-xl overflow-hidden border border-slate-700/80 max-w-xs cursor-pointer" onclick="openImageModal('${m.attachment.url}', '${m.attachment.name}')">
                                 <img src="${m.attachment.url}" alt="${m.attachment.name}" class="w-full h-auto max-h-48 object-cover">
-                                <div class="px-2.5 py-1 bg-slate-950/80 text-[10px] font-mono text-sky-300 truncate">${m.attachment.name}</div>
                             </div>
                         `;
-                    } else {
+                    } else if (m.attachment.url) {
                         attachmentHtml = `
-                            <a href="${m.attachment.url || '#'}" target="_blank" class="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/70 border border-sky-500/30 max-w-xs hover:border-sky-400 transition">
+                            <a href="${m.attachment.url}" target="_blank" class="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/70 border border-sky-500/30 max-w-xs hover:border-sky-400">
                                 <i data-lucide="file-text" class="w-5 h-5 text-sky-400 shrink-0"></i>
-                                <div class="min-w-0 flex-1">
-                                    <p class="text-xs font-semibold text-slate-200 truncate">${m.attachment.name}</p>
-                                    <p class="text-[10px] font-mono text-emerald-400">Abrir archivo ↗</p>
-                                </div>
+                                <span class="text-xs font-semibold text-slate-200 truncate">${m.attachment.name}</span>
                             </a>
                         `;
                     }
@@ -1033,8 +1087,8 @@
 
                 return `
                     <div class="flex items-start gap-3 ${m.isMe ? 'flex-row-reverse' : ''}">
-                        <div class="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center font-bold text-xs text-sky-300 shrink-0">
-                            ${m.avatarText || m.sender.substring(0,2).toUpperCase()}
+                        <div class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center shrink-0">
+                            ${(m.sender || 'U').substring(0, 2).toUpperCase()}
                         </div>
                         <div class="max-w-[78%] ${m.isMe ? 'items-end' : 'items-start'} flex flex-col">
                             <div class="flex items-center gap-2 mb-1 text-[11px] ${m.isMe ? 'flex-row-reverse' : ''}">
@@ -1063,24 +1117,13 @@
 
             document.getElementById('shared-images-grid').innerHTML = images.map(img => `
                 <div onclick="openImageModal('${img.url}', '${img.name}')" class="group relative rounded-xl overflow-hidden border border-slate-800 hover:border-sky-400/50 bg-slate-900 aspect-video cursor-pointer transition">
-                    <img src="${img.url}" alt="${img.name}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
-                    <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent p-1.5">
-                        <p class="text-[10px] text-white truncate font-medium">${img.name}</p>
-                    </div>
+                    <img src="${img.url}" alt="${img.name}" class="w-full h-full object-cover">
                 </div>
             `).join('');
 
             document.getElementById('shared-docs-list').innerHTML = docs.map(doc => `
-                <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-emerald-400/40 transition">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                            <i data-lucide="file-text" class="w-4 h-4"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-xs font-semibold text-slate-200 truncate">${doc.name}</p>
-                            <p class="text-[10px] font-mono text-slate-400">${doc.uploader}</p>
-                        </div>
-                    </div>
+                <div class="flex items-center justify-between p-2 rounded-xl bg-slate-900/80 border border-slate-800">
+                    <span class="text-xs text-slate-200 truncate">${doc.name}</span>
                     ${doc.url ? `<a href="${doc.url}" target="_blank" class="text-sky-400 hover:text-sky-300 p-1"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
                 </div>
             `).join('');
@@ -1102,7 +1145,7 @@
             const list = document.getElementById('tasks-list');
             list.innerHTML = AppState.tasks.map(t => `
                 <div onclick="toggleTask('${t.id}')" class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-sky-400/40 cursor-pointer transition">
-                    <input type="checkbox" ${t.done ? 'checked' : ''} class="mt-0.5 rounded border-slate-600 text-emerald-400 focus:ring-0 cursor-pointer">
+                    <input type="checkbox" ${t.done ? 'checked' : ''} class="mt-0.5 rounded border-slate-600 text-emerald-400 cursor-pointer">
                     <span class="text-xs ${t.done ? 'line-through text-slate-500' : 'text-slate-200'}">${t.text}</span>
                 </div>
             `).join('');
@@ -1122,19 +1165,15 @@
             if (isImage && !cloudUrl) {
                 const reader = new FileReader();
                 reader.onload = (e) => {
-                    AppState.pendingAttachment = { type: 'image', name: file.name, size: sizeKB, url: e.target.result, cloud: false };
-                    document.getElementById('attachment-preview-name').textContent = `${file.name} [Local]`;
+                    AppState.pendingAttachment = { type: 'image', name: file.name, size: sizeKB, url: e.target.result };
+                    document.getElementById('attachment-preview-name').textContent = file.name;
+                    document.getElementById('attachment-preview-size').textContent = `(${sizeKB})`;
                 };
                 reader.readAsDataURL(file);
             } else {
-                AppState.pendingAttachment = {
-                    type: isImage ? 'image' : 'doc',
-                    name: file.name,
-                    size: sizeKB,
-                    url: cloudUrl,
-                    cloud: !!cloudUrl
-                };
-                document.getElementById('attachment-preview-name').textContent = `${file.name} [${cloudUrl ? '☁️ Supabase' : 'Local'}]`;
+                AppState.pendingAttachment = { type: isImage ? 'image' : 'doc', name: file.name, size: sizeKB, url: cloudUrl };
+                document.getElementById('attachment-preview-name').textContent = file.name;
+                document.getElementById('attachment-preview-size').textContent = `(${sizeKB})`;
             }
         }
 
@@ -1144,168 +1183,14 @@
             document.getElementById('file-upload-input').value = '';
         }
 
-        function openImageModal(url, title) {
-            const modal = document.getElementById('custom-modal');
-            document.getElementById('modal-title').textContent = title;
-            document.getElementById('modal-body').innerHTML = `
-                <div class="rounded-xl overflow-hidden border border-slate-700 bg-slate-950">
-                    <img src="${url}" alt="${title}" class="w-full h-auto max-h-[70vh] object-contain mx-auto">
-                </div>
-            `;
-            modal.classList.remove('hidden');
-        }
-
-        // 9. CONEXIÓN REAL CON PUENTE WHATSAPP (MULTISESIÓN POR USUARIO)
-        let waPollInterval = null;
-
-        function getUserSessionSlug() {
-            return (AppState.currentUser.name || 'default')
-                .toLowerCase()
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .replace(/[^a-z0-9]/g, '_') || 'default';
-        }
-
-        function updateWaConnectionUI(connected) {
-            AppState.waConnected = connected;
-            const dot = document.getElementById('wa-connection-dot');
-            const bannerStatus = document.getElementById('wa-banner-status');
-            if (connected) {
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-                bannerStatus.textContent = 'CONECTADO';
-                bannerStatus.className = 'font-mono text-[10px] font-bold text-emerald-400';
-            } else {
-                dot.className = 'w-2 h-2 rounded-full bg-rose-500';
-                bannerStatus.textContent = 'DESCONECTADO';
-                bannerStatus.className = 'font-mono text-[10px] font-bold text-rose-400';
-            }
-        }
-
-        async function requestRealQR(bridgeUrl, targetContainerId = 'qr-container', targetLabelId = 'qr-token-label') {
-            try {
-                const sessionSlug = getUserSessionSlug();
-                document.getElementById(targetLabelId).textContent = `SOLICITANDO QR (${sessionSlug})...`;
-                const res = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionSlug)}`);
-                const data = await res.json();
-
-                if (data.status === 'connected') {
-                    updateWaConnectionUI(true);
-                    startRealWhatsAppSync(bridgeUrl);
-                    enterWorkspace();
-                    return;
-                }
-
-                if (data.qr) {
-                    const container = document.getElementById(targetContainerId);
-                    container.innerHTML = '';
-                    new QRCode(container, {
-                        text: data.qr,
-                        width: 160,
-                        height: 160,
-                        colorDark: '#0f172a',
-                        colorLight: '#ffffff'
-                    });
-                    document.getElementById(targetLabelId).textContent = 'ESCANEA CON WHATSAPP EN TU CELULAR';
-                    const pill = document.getElementById('qr-status-pill');
-                    if (pill) {
-                        pill.textContent = 'QR LISTO';
-                        pill.className = 'px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px]';
-                    }
-
-                    // Esperar escaneo del teléfono
-                    const waitScan = setInterval(async () => {
-                        try {
-                            const check = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionSlug)}`);
-                            const checkData = await check.json();
-                            if (checkData.status === 'connected') {
-                                clearInterval(waitScan);
-                                updateWaConnectionUI(true);
-                                startRealWhatsAppSync(bridgeUrl);
-                                enterWorkspace();
-                                switchWorkspaceMode('whatsapp');
-                                showMsnPopup({
-                                    title: 'WhatsApp Vinculado',
-                                    subtitle: 'Sesión activa en NEFA LiveWork OS',
-                                    message: 'Ya puedes recibir y responder mensajes reales de WhatsApp.',
-                                    avatarText: 'WA'
-                                });
-                            }
-                        } catch (e) {}
-                    }, 2500);
-                } else {
-                    document.getElementById(targetLabelId).textContent = 'GENERANDO QR EN SERVIDOR... REINTENTA EN 2S';
-                }
-            } catch (err) {
-                document.getElementById(targetLabelId).textContent = 'NO SE DETECTÓ SERVER.JS EN ESE PUERTO';
-                showMsnPopup({
-                    title: 'Servidor Puente Apagado',
-                    subtitle: bridgeUrl,
-                    message: 'Asegúrate de tener corriendo "npm start" en tu ventana de CMD.',
-                    statusColor: 'bg-rose-500',
-                    avatarText: 'ERR'
-                });
-            }
-        }
-
-        function startRealWhatsAppSync(bridgeUrl) {
-            if (waPollInterval) clearInterval(waPollInterval);
-            waPollInterval = setInterval(async () => {
-                try {
-                    const sessionSlug = getUserSessionSlug();
-                    const res = await fetch(`${bridgeUrl}/messages?session=${encodeURIComponent(sessionSlug)}`);
-                    const data = await res.json();
-                    updateWaConnectionUI(data.status === 'connected');
-
-                    if (data.messages && data.messages.length > 0) {
-                        data.messages.forEach(msg => {
-                            const phone = msg.from.split('@')[0];
-                            const chatId = 'wa-' + phone;
-                            let contact = AppState.whatsappContacts.find(c => c.id === chatId);
-
-                            if (!contact) {
-                                contact = { id: chatId, name: msg.sender, phone: phone, unread: 1 };
-                                AppState.whatsappContacts.unshift(contact);
-                                localStorage.setItem('nefa_wa_contacts', JSON.stringify(AppState.whatsappContacts));
-                                AppState.messages[chatId] = [];
-                            } else {
-                                contact.unread = (contact.unread || 0) + 1;
-                            }
-
-                            const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                            AppState.messages[chatId].push({
-                                id: msg.id,
-                                sender: msg.sender,
-                                role: 'WhatsApp Real',
-                                time,
-                                text: msg.text,
-                                isMe: false,
-                                avatarText: msg.sender.substring(0, 2).toUpperCase()
-                            });
-
-                            renderSidebar();
-                            if (AppState.activeChatId === chatId) renderMessages();
-
-                            showMsnPopup({
-                                title: `${msg.sender} (+${phone})`,
-                                subtitle: 'Nuevo mensaje de WhatsApp',
-                                message: msg.text,
-                                avatarText: 'WA',
-                                chatId,
-                                mode: 'whatsapp'
-                            });
-                        });
-                    }
-                } catch (e) {
-                    updateWaConnectionUI(false);
-                }
-            }, 2500);
-        }
-
-        // 10. ENTRADA AL ESPACIO DE TRABAJO
-        function enterWorkspace() {
-            document.getElementById('header-user-name').textContent = AppState.currentUser.name;
-            document.getElementById('header-user-role').textContent = AppState.currentUser.role;
-            document.getElementById('my-avatar-box').textContent = AppState.currentUser.name.substring(0, 2).toUpperCase();
+        // 9. INICIAR SESIÓN Y SINCRONIZACIÓN REAL CON PUENTE WHATSAPP
+        function enterWorkspace(userName, userRole, userStatus) {
+            const cleanSession = userName.trim().toLowerCase().replace(/[^a-z0-9]/g, '_') || 'default';
+            AppState.currentUser = { name: userName, role: userRole, status: userStatus, sessionKey: cleanSession };
+            document.getElementById('header-user-name').textContent = userName;
+            document.getElementById('header-user-role').textContent = userRole;
+            document.getElementById('my-avatar-box').textContent = userName.substring(0, 2).toUpperCase();
+            document.getElementById('msn-status-selector').value = userStatus;
 
             const loginScreen = document.getElementById('login-screen');
             const workspace = document.getElementById('main-workspace');
@@ -1313,137 +1198,206 @@
             setTimeout(() => {
                 loginScreen.classList.add('hidden');
                 workspace.classList.remove('hidden');
-                initSupabaseData();
+                loadInitialSupabaseData();
+                subscribeSupabaseRealtime();
+                startRealWhatsAppSync(AppState.bridgeUrl);
             }, 300);
         }
 
-        // 11. EVENTOS DOM
-        document.addEventListener('DOMContentLoaded', () => {
-            // Rellenar nombre guardado si existe
-            const savedName = localStorage.getItem('nefa_username');
-            if (savedName) document.getElementById('login-username').value = savedName;
+        let waSyncInterval = null;
+        function startRealWhatsAppSync(bridgeUrl) {
+            if (waSyncInterval) clearInterval(waSyncInterval);
+            AppState.bridgeUrl = bridgeUrl;
+            localStorage.setItem('nefa_wa_bridge_url', bridgeUrl);
 
-            // Login normal con usuario a elección
+            waSyncInterval = setInterval(async () => {
+                try {
+                    const res = await fetch(`${bridgeUrl}/messages?session=${encodeURIComponent(AppState.currentUser.sessionKey)}`);
+                    const data = await res.json();
+
+                    AppState.waConnected = data.status === 'connected';
+                    const dot = document.getElementById('wa-connection-dot');
+                    const bannerStatus = document.getElementById('wa-banner-status');
+                    if (AppState.waConnected) {
+                        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                        bannerStatus.textContent = 'CONECTADO';
+                        bannerStatus.className = 'font-mono text-[10px] font-bold text-emerald-400';
+                    } else {
+                        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                        bannerStatus.textContent = 'DESCONECTADO';
+                        bannerStatus.className = 'font-mono text-[10px] font-bold text-rose-400';
+                    }
+
+                    if (data.messages && data.messages.length > 0) {
+                        data.messages.forEach(msg => {
+                            const phone = msg.from.split('@')[0];
+                            const chatId = 'wa-' + phone;
+                            let contact = AppState.whatsappContacts.find(c => c.id === chatId);
+                            if (!contact) {
+                                contact = {
+                                    id: chatId,
+                                    name: `${msg.sender} (WA)`,
+                                    phone: phone,
+                                    status: 'online',
+                                    unread: 1
+                                };
+                                AppState.whatsappContacts.unshift(contact);
+                                AppState.messages[chatId] = [];
+                            } else {
+                                contact.unread = (contact.unread || 0) + 1;
+                            }
+
+                            const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            const incomingObj = {
+                                id: msg.id,
+                                sender: msg.sender,
+                                role: 'WhatsApp Real',
+                                time,
+                                text: msg.text,
+                                isMe: false
+                            };
+                            AppState.messages[chatId].push(incomingObj);
+                            persistMessageToSupabase(chatId, incomingObj);
+
+                            renderSidebar();
+                            if (AppState.activeChatId === chatId) renderMessages();
+
+                            showMsnPopup({
+                                title: msg.sender,
+                                subtitle: 'Nuevo WhatsApp Real',
+                                message: msg.text,
+                                avatarText: 'WA',
+                                chatId,
+                                mode: 'wa'
+                            });
+                        });
+                    }
+                } catch (e) {
+                    AppState.waConnected = false;
+                }
+            }, 3000);
+        }
+
+        // 10. EVENTOS DEL DOM
+        document.addEventListener('DOMContentLoaded', () => {
+            // Login Normal con Usuario a elección
             document.getElementById('normal-login-form').addEventListener('submit', (e) => {
                 e.preventDefault();
-                const username = document.getElementById('login-username').value.trim();
+                const name = document.getElementById('login-username').value.trim();
                 const role = document.getElementById('login-role').value;
                 const status = document.getElementById('login-status').value;
-                if (!username) return;
-
-                AppState.currentUser = { name: username, role, status };
-                localStorage.setItem('nefa_username', username);
-                localStorage.setItem('nefa_role', role);
-
-                // Intentar conectar silenciosamente con el puente WhatsApp si está encendido
-                startRealWhatsAppSync(AppState.bridgeUrl);
-                enterWorkspace();
-                switchWorkspaceMode('team');
+                if (!name) return;
+                enterWorkspace(name, role, status);
             });
 
-            // Cargar QR desde pantalla inicial
-            document.getElementById('connect-real-bridge-btn').addEventListener('click', () => {
-                const typedName = document.getElementById('login-username').value.trim();
-                if (!typedName) {
-                    showMsnPopup({
-                        title: 'Escribe tu Nombre Primero',
-                        subtitle: 'Sesión Multiusuario NEFA',
-                        message: 'Ingresa tu nombre en "Tu Nombre o Alias" a la izquierda para crear tu propia sesión de WhatsApp.',
-                        statusColor: 'bg-amber-400',
-                        avatarText: 'ID'
-                    });
+            // Conectar QR Real WhatsApp (Sesión individual por usuario)
+            document.getElementById('connect-real-bridge-btn').addEventListener('click', async () => {
+                const nameInput = document.getElementById('login-username').value.trim();
+                if (!nameInput) {
+                    alert('Por favor escribe tu Nombre o Alias en la columna izquierda antes de generar tu QR personal.');
                     document.getElementById('login-username').focus();
                     return;
                 }
-                AppState.currentUser.name = typedName;
-                AppState.currentUser.role = document.getElementById('login-role').value;
-                localStorage.setItem('nefa_username', typedName);
+                const sessionKey = nameInput.toLowerCase().replace(/[^a-z0-9]/g, '_');
+                const bridgeUrl = document.getElementById('wa-bridge-url').value.trim().replace(/\/$/, '');
+                if (!bridgeUrl) return;
 
-                const url = document.getElementById('wa-bridge-url').value.trim().replace(/\/$/, '');
-                AppState.bridgeUrl = url;
-                localStorage.setItem('nefa_bridge_url', url);
-                requestRealQR(url);
+                try {
+                    document.getElementById('qr-token-label').textContent = 'DESPERTANDO SERVIDOR (PUEDE TARDAR 25s)...';
+                    document.getElementById('qr-status-pill').textContent = 'CONECTANDO';
+                    const res = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionKey)}`);
+                    const data = await res.json();
+
+                    if (data.status === 'connected') {
+                        enterWorkspace(nameInput, document.getElementById('login-role').value, 'online');
+                        switchAppMode('wa');
+                        return;
+                    }
+                    if (data && data.qr) {
+                        const qrContainer = document.getElementById('qr-container');
+                        qrContainer.innerHTML = '';
+                        new QRCode(qrContainer, { text: data.qr, width: 140, height: 140 });
+                        document.getElementById('qr-token-label').textContent = `QR LISTO PARA ${nameInput.toUpperCase()} • ESCANEA`;
+                        document.getElementById('qr-status-pill').textContent = 'QR ACTIVO';
+
+                        const pollQr = setInterval(async () => {
+                            try {
+                                const check = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionKey)}`);
+                                const checkData = await check.json();
+                                if (checkData.status === 'connected') {
+                                    clearInterval(pollQr);
+                                    enterWorkspace(nameInput, document.getElementById('login-role').value, 'online');
+                                    switchAppMode('wa');
+                                }
+                            } catch (e) {}
+                        }, 2500);
+                    } else {
+                        document.getElementById('qr-token-label').textContent = 'INICIANDO SESIÓN, REINTENTANDO...';
+                        setTimeout(() => document.getElementById('connect-real-bridge-btn').click(), 3000);
+                    }
+                } catch (err) {
+                    document.getElementById('qr-token-label').textContent = 'SERVIDOR INICIANDO... REINTENTA EN 10s';
+                    document.getElementById('qr-status-pill').textContent = 'ESPERANDO';
+                }
             });
 
-            // Volver al login / QR
+            // Selector de Apartados (Trabajo Equipo vs WhatsApp)
+            document.getElementById('mode-team-btn').addEventListener('click', () => switchAppMode('team'));
+            document.getElementById('mode-wa-btn').addEventListener('click', () => switchAppMode('wa'));
+
+            // Volver a pantalla de login / QR
             document.getElementById('logout-btn').addEventListener('click', () => {
                 document.getElementById('main-workspace').classList.add('hidden');
-                const loginScreen = document.getElementById('login-screen');
-                loginScreen.classList.remove('hidden');
-                setTimeout(() => loginScreen.style.opacity = '1', 50);
+                const ls = document.getElementById('login-screen');
+                ls.classList.remove('hidden');
+                setTimeout(() => ls.style.opacity = '1', 50);
             });
-
-            // Abrir modal de QR desde adentro del apartado WhatsApp
             document.getElementById('open-qr-from-sidebar-btn').addEventListener('click', () => {
-                const modal = document.getElementById('custom-modal');
-                document.getElementById('modal-title').textContent = 'Vincular WhatsApp Web por QR';
-                document.getElementById('modal-body').innerHTML = `
-                    <div class="space-y-4 text-center">
-                        <div class="flex gap-2">
-                            <input type="text" id="modal-bridge-url" value="${AppState.bridgeUrl}" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono">
-                            <button id="modal-load-qr-btn" class="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer">Generar QR</button>
-                        </div>
-                        <div class="p-4 bg-white rounded-2xl inline-block">
-                            <div id="modal-qr-box" class="w-44 h-44 flex items-center justify-center"></div>
-                        </div>
-                        <p id="modal-qr-label" class="text-xs font-mono text-sky-400">Presiona "Generar QR" con server.js corriendo</p>
-                    </div>
-                `;
-                modal.classList.remove('hidden');
-
-                document.getElementById('modal-load-qr-btn').addEventListener('click', () => {
-                    const url = document.getElementById('modal-bridge-url').value.trim().replace(/\/$/, '');
-                    AppState.bridgeUrl = url;
-                    localStorage.setItem('nefa_bridge_url', url);
-                    requestRealQR(url, 'modal-qr-box', 'modal-qr-label');
-                });
+                document.getElementById('logout-btn').click();
             });
 
-            // Nuevo chat de WhatsApp por número de teléfono
+            // Nuevo Chat Real por Número de WhatsApp
             document.getElementById('new-wa-chat-btn').addEventListener('click', () => {
                 const modal = document.getElementById('custom-modal');
                 document.getElementById('modal-title').textContent = 'Nuevo Chat Real de WhatsApp';
                 document.getElementById('modal-body').innerHTML = `
-                    <form id="new-wa-form" class="space-y-3">
+                    <form id="start-wa-chat-form" class="space-y-3">
                         <div>
-                            <label class="block text-xs text-slate-400 mb-1">Nombre del Contacto / Cliente</label>
-                            <input type="text" id="wa-contact-name" required placeholder="Ej. Juan Pérez" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                            <label class="block text-xs text-slate-400 mb-1">Nombre del contacto</label>
+                            <input type="text" id="wa-new-name" placeholder="Ej. Cliente Carlos" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
                         </div>
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">Número con código de país (sin +)</label>
-                            <input type="text" id="wa-contact-phone" required placeholder="Ej. 5493511234567" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono">
+                            <input type="text" id="wa-new-phone" placeholder="Ej. 5493511234567" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono">
                         </div>
-                        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm cursor-pointer">Abrir Conversación</button>
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm cursor-pointer">
+                            Abrir Chat WhatsApp
+                        </button>
                     </form>
                 `;
                 modal.classList.remove('hidden');
 
-                document.getElementById('new-wa-form').addEventListener('submit', (e) => {
+                document.getElementById('start-wa-chat-form').addEventListener('submit', (e) => {
                     e.preventDefault();
-                    const name = document.getElementById('wa-contact-name').value.trim();
-                    const phone = document.getElementById('wa-contact-phone').value.replace(/\D/g, '');
-                    if (!name || !phone) return;
-
+                    const name = document.getElementById('wa-new-name').value.trim();
+                    const phone = document.getElementById('wa-new-phone').value.replace(/\D/g, '');
+                    if (!phone) return;
                     const chatId = 'wa-' + phone;
                     if (!AppState.whatsappContacts.find(c => c.id === chatId)) {
-                        AppState.whatsappContacts.unshift({ id: chatId, name, phone, unread: 0 });
-                        localStorage.setItem('nefa_wa_contacts', JSON.stringify(AppState.whatsappContacts));
+                        AppState.whatsappContacts.unshift({ id: chatId, name: `${name} (WA)`, phone, status: 'online', unread: 0 });
+                        AppState.messages[chatId] = [];
                     }
                     modal.classList.add('hidden');
                     selectChat(chatId);
                 });
             });
 
-            // Selector de apartados (Trabajo Equipo vs WhatsApp)
-            document.getElementById('mode-team-btn').addEventListener('click', () => switchWorkspaceMode('team'));
-            document.getElementById('mode-wa-btn').addEventListener('click', () => switchWorkspaceMode('whatsapp'));
-
-            // Envío de mensaje (Equipo en Supabase OR WhatsApp Real vía server.js)
+            // Envío de mensajes reales (a Supabase en Trabajo Equipo, o al celular real en WhatsApp)
             document.getElementById('chat-form').addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const input = document.getElementById('message-input');
                 const text = input.value.trim();
-                if (!text && !AppState.pendingAttachment) return;
+                if ((!text && !AppState.pendingAttachment) || !AppState.activeChatId) return;
 
                 const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 if (!AppState.messages[AppState.activeChatId]) AppState.messages[AppState.activeChatId] = [];
@@ -1453,58 +1407,47 @@
                     sender: AppState.currentUser.name,
                     role: AppState.currentUser.role,
                     time: now,
-                    text,
+                    text: text,
                     isMe: true,
-                    avatarText: AppState.currentUser.name.substring(0, 2).toUpperCase(),
                     attachment: AppState.pendingAttachment ? { ...AppState.pendingAttachment } : null
                 };
 
                 AppState.messages[AppState.activeChatId].push(newMsg);
+                persistMessageToSupabase(AppState.activeChatId, newMsg);
 
-                // Si estamos en un chat de WhatsApp, enviarlo REALMENTE por el puente Node.js
+                if (AppState.pendingAttachment) {
+                    AppState.sharedFiles.unshift({ id: 'f-' + Date.now(), ...AppState.pendingAttachment, uploader: AppState.currentUser.name });
+                    renderWorkspaceFiles();
+                }
+
+                // SI ESTAMOS EN UN CHAT DE WHATSAPP -> ENVIAR AL CELULAR REAL VÍA SERVER.JS
                 if (AppState.activeChatId.startsWith('wa-')) {
                     const phone = AppState.activeChatId.replace('wa-', '');
-                    const messageToSend = newMsg.attachment?.url
-                        ? `${text} ${newMsg.attachment.url}`.trim()
-                        : text;
-
+                    const payloadText = AppState.pendingAttachment?.url ? `${text} ${AppState.pendingAttachment.url}`.trim() : text;
                     try {
-                        const res = await fetch(`${AppState.bridgeUrl}/send`, {
+                        const waRes = await fetch(`${AppState.bridgeUrl}/send`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ to: phone, text: messageToSend, session: getUserSessionSlug() })
+                            body: JSON.stringify({ to: phone, text: payloadText, session: AppState.currentUser.sessionKey })
                         });
-                        if (!res.ok) {
-                            const errData = await res.json();
+                        if (!waRes.ok) {
                             showMsnPopup({
-                                title: 'Error enviando WhatsApp',
-                                subtitle: 'Verifica vinculación QR',
-                                message: errData.error || 'No se pudo entregar el mensaje.',
+                                title: 'WhatsApp No Conectado',
+                                subtitle: 'Mensaje guardado solo localmente',
+                                message: 'Vincula tu código QR para que los mensajes salgan al teléfono real.',
                                 statusColor: 'bg-rose-500',
-                                avatarText: 'ERR'
+                                avatarText: 'WA'
                             });
                         }
                     } catch (err) {
                         showMsnPopup({
-                            title: 'Puente Desconectado',
+                            title: 'Servidor Puente Apagado',
                             subtitle: AppState.bridgeUrl,
-                            message: 'Enciende server.js para enviar mensajes reales a WhatsApp.',
+                            message: 'Ejecuta "npm start" en tu consola para enviar mensajes reales.',
                             statusColor: 'bg-rose-500',
-                            avatarText: 'OFF'
+                            avatarText: 'ERR'
                         });
                     }
-                } else {
-                    // Si es un canal del equipo, guardar y sincronizar en tiempo real con Supabase
-                    persistMessageToSupabase(AppState.activeChatId, newMsg);
-                }
-
-                if (AppState.pendingAttachment) {
-                    AppState.sharedFiles.unshift({
-                        id: 'f-' + Date.now(),
-                        ...AppState.pendingAttachment,
-                        uploader: AppState.currentUser.name
-                    });
-                    renderWorkspaceFiles();
                 }
 
                 input.value = '';
@@ -1513,8 +1456,9 @@
                 renderMessages();
             });
 
-            // Zumbido
+            // Zumbido MSN
             document.getElementById('nudge-btn').addEventListener('click', () => {
+                if (!AppState.activeChatId) return;
                 const workspace = document.getElementById('main-workspace');
                 workspace.classList.remove('animate-nudge');
                 void workspace.offsetWidth;
@@ -1523,14 +1467,17 @@
 
                 const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 if (!AppState.messages[AppState.activeChatId]) AppState.messages[AppState.activeChatId] = [];
-                AppState.messages[AppState.activeChatId].push({
-                    id: Date.now(),
-                    sender: AppState.currentUser.name,
-                    time: now,
-                    isNudge: true
-                });
+                AppState.messages[AppState.activeChatId].push({ id: Date.now(), sender: AppState.currentUser.name, time: now, isNudge: true });
                 renderMessages();
             });
+
+            // Archivos & Drag and Drop
+            const fileInput = document.getElementById('file-upload-input');
+            document.getElementById('trigger-file-btn').addEventListener('click', () => fileInput.click());
+            document.getElementById('quick-upload-header-btn').addEventListener('click', () => fileInput.click());
+            document.getElementById('drop-zone').addEventListener('click', () => fileInput.click());
+            document.getElementById('remove-attachment-btn').addEventListener('click', clearAttachmentPreview);
+            fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFileSelection(e.target.files[0]); });
 
             // Emoticonos
             document.querySelectorAll('.msn-emoji-btn').forEach(btn => {
@@ -1541,96 +1488,15 @@
                 });
             });
 
-            // Archivos
-            const fileInput = document.getElementById('file-upload-input');
-            document.getElementById('trigger-file-btn').addEventListener('click', () => fileInput.click());
-            document.getElementById('quick-upload-header-btn').addEventListener('click', () => fileInput.click());
-            document.getElementById('drop-zone').addEventListener('click', () => fileInput.click());
-            document.getElementById('remove-attachment-btn').addEventListener('click', clearAttachmentPreview);
-            fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFileSelection(e.target.files[0]); });
-
             // Buscador
             document.getElementById('contact-search').addEventListener('input', (e) => renderSidebar(e.target.value));
 
-            // Pestañas Drive / Tareas
-            const tabFilesBtn = document.getElementById('tab-files-btn');
-            const tabTasksBtn = document.getElementById('tab-tasks-btn');
-            const panelFiles = document.getElementById('panel-files-content');
-            const panelTasks = document.getElementById('panel-tasks-content');
-
-            tabFilesBtn.addEventListener('click', () => {
-                tabFilesBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                tabTasksBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                panelFiles.classList.remove('hidden');
-                panelTasks.classList.add('hidden');
-            });
-
-            tabTasksBtn.addEventListener('click', () => {
-                tabTasksBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                tabFilesBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                panelTasks.classList.remove('hidden');
-                panelFiles.classList.add('hidden');
-            });
-
-            // Nueva tarea persistente en Supabase
-            document.getElementById('add-task-form').addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const input = document.getElementById('new-task-input');
-                const title = input.value.trim();
-                if (!title) return;
-                input.value = '';
-
-                if (supabaseClient) {
-                    const { data } = await supabaseClient.from('nefa_tasks').insert([{ title, is_done: false }]).select();
-                    if (data && data[0]) {
-                        AppState.tasks.unshift({ id: data[0].id, text: title, done: false });
-                        renderTasks();
-                        return;
-                    }
-                }
-                AppState.tasks.unshift({ id: 't-' + Date.now(), text: title, done: false });
-                renderTasks();
-            });
-
-            // Crear canal persistente en Supabase
-            document.getElementById('add-channel-btn').addEventListener('click', () => {
-                const modal = document.getElementById('custom-modal');
-                document.getElementById('modal-title').textContent = 'Nuevo Canal de Equipo';
-                document.getElementById('modal-body').innerHTML = `
-                    <form id="create-channel-form" class="space-y-3">
-                        <input type="text" id="new-channel-name" placeholder="ej. ventas-cordoba" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
-                        <input type="text" id="new-channel-desc" placeholder="Descripción del canal" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
-                        <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-sm cursor-pointer">Crear Canal</button>
-                    </form>
-                `;
-                modal.classList.remove('hidden');
-
-                document.getElementById('create-channel-form').addEventListener('submit', async (e) => {
-                    e.preventDefault();
-                    const rawName = document.getElementById('new-channel-name').value.trim().toLowerCase().replace(/\s+/g, '-');
-                    const desc = document.getElementById('new-channel-desc').value.trim() || 'Canal del equipo';
-                    const newId = 'chan-' + Date.now();
-
-                    AppState.channels.push({ id: newId, name: rawName, desc, unread: 0 });
-                    AppState.messages[newId] = [];
-                    if (supabaseClient) {
-                        await supabaseClient.from('nefa_channels').insert([{ id: newId, name: rawName, description: desc }]);
-                    }
-                    modal.classList.add('hidden');
-                    selectChat(newId);
-                });
-            });
-
-            document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('custom-modal').classList.add('hidden'));
-            document.getElementById('mobile-menu-btn').addEventListener('click', () => document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]'));
-            document.getElementById('toggle-right-panel-btn').addEventListener('click', () => document.getElementById('right-workspace-panel').classList.toggle('translate-x-[120%]'));
-
-            // Filtros de Clientes (Pendientes / En Curso / Finalizados)
+            // Filtros de Estado de Clientes (Pendientes / En Curso / Finalizados)
             document.querySelectorAll('.client-filter-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
                     AppState.clientFilter = btn.dataset.clientFilter;
                     document.querySelectorAll('.client-filter-btn').forEach(b => {
-                        b.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-white cursor-pointer';
+                        b.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer';
                     });
                     if (AppState.clientFilter === 'pendiente') {
                         btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 cursor-pointer';
@@ -1639,50 +1505,86 @@
                     } else {
                         btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 cursor-pointer';
                     }
-                    renderClientsCards();
+                    renderClientsCards(document.getElementById('contact-search').value);
                 });
             });
 
-            // Modal para agregar nueva ficha de cliente
+            // Modal Nueva Ficha de Cliente
             document.getElementById('add-client-btn').addEventListener('click', () => {
                 const modal = document.getElementById('custom-modal');
-                document.getElementById('modal-title').textContent = 'Nueva Ficha de Cliente / Cotización';
+                document.getElementById('modal-title').textContent = 'Nueva Ficha de Cliente / Operación';
                 document.getElementById('modal-body').innerHTML = `
-                    <form id="new-client-form" class="space-y-2.5 text-xs">
+                    <form id="create-client-form" class="space-y-2.5 text-xs">
                         <div class="grid grid-cols-2 gap-2">
-                            <input type="text" id="cli-name" required placeholder="Nombre Cliente (ej. Jose Vitor)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                            <input type="text" id="cli-phone" placeholder="Teléfono (+549...)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono">
+                            <div>
+                                <label class="block text-slate-400 mb-1">Nombre Cliente</label>
+                                <input type="text" id="cli-name" required placeholder="Ej. Jose Vitor" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Teléfono</label>
+                                <input type="text" id="cli-phone" placeholder="+549351..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono">
+                            </div>
                         </div>
                         <div class="grid grid-cols-2 gap-2">
-                            <input type="text" id="cli-product" required placeholder="Producto (ej. Máquinas CNC)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                            <select id="cli-status" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                                <option value="pendiente">🟡 Pendiente</option>
-                                <option value="en_curso">🔵 En Curso</option>
-                                <option value="finalizado">🟢 Finalizado</option>
-                            </select>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Producto</label>
+                                <input type="text" id="cli-product" required placeholder="Maquinas electricas..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Estado</label>
+                                <select id="cli-status" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                                    <option value="pendiente">🟡 Pendiente</option>
+                                    <option value="en_curso">🔵 En Curso</option>
+                                    <option value="finalizado">🟢 Finalizado</option>
+                                </select>
+                            </div>
                         </div>
                         <div class="grid grid-cols-3 gap-2">
-                            <input type="text" id="cli-weight" placeholder="Peso (16.5 kg)" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
-                            <input type="text" id="cli-volume" placeholder="Volumen (-)" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
-                            <input type="text" id="cli-modality" value="all_inclusive" placeholder="Modalidad" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <div>
+                                <label class="block text-slate-400 mb-1">Peso</label>
+                                <input type="text" id="cli-weight" placeholder="16.5 kg" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Volumen</label>
+                                <input type="text" id="cli-volume" placeholder="-" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Modalidad</label>
+                                <input type="text" id="cli-modality" value="all_inclusive" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
                         </div>
                         <div class="grid grid-cols-3 gap-2">
-                            <input type="number" step="0.01" id="cli-fob" placeholder="FOB USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
-                            <input type="number" step="0.01" id="cli-freight" placeholder="Flete USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
-                            <input type="number" step="0.01" id="cli-insurance" placeholder="Seguro USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <div>
+                                <label class="block text-slate-400 mb-1">FOB (USD)</label>
+                                <input type="number" step="0.01" id="cli-fob" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Flete (USD)</label>
+                                <input type="number" step="0.01" id="cli-freight" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Seguro (USD)</label>
+                                <input type="number" step="0.01" id="cli-insurance" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
                         </div>
                         <div class="grid grid-cols-2 gap-2">
-                            <input type="number" step="0.01" id="cli-duties" placeholder="Derechos (DI) USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
-                            <input type="number" step="0.01" id="cli-taxes" placeholder="Impuestos USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <div>
+                                <label class="block text-slate-400 mb-1">Derechos DI (USD)</label>
+                                <input type="number" step="0.01" id="cli-duties" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Impuestos (USD)</label>
+                                <input type="number" step="0.01" id="cli-taxes" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
+                            </div>
                         </div>
-                        <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 text-slate-950 font-bold text-sm cursor-pointer">
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 text-slate-950 font-bold text-sm cursor-pointer mt-2">
                             Guardar Ficha de Cliente
                         </button>
                     </form>
                 `;
                 modal.classList.remove('hidden');
 
-                document.getElementById('new-client-form').addEventListener('submit', async (e) => {
+                document.getElementById('create-client-form').addEventListener('submit', async (e) => {
                     e.preventDefault();
                     const fob = parseFloat(document.getElementById('cli-fob').value) || 0;
                     const freight = parseFloat(document.getElementById('cli-freight').value) || 0;
@@ -1701,103 +1603,134 @@
                         volume: document.getElementById('cli-volume').value.trim() || '-',
                         modality: document.getElementById('cli-modality').value.trim() || 'all_inclusive',
                         fob, freight, insurance, duties, taxes, total,
-                        lastNote: `Cotización USD ${total}`
+                        updated_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     };
 
                     AppState.clients.unshift(newClient);
                     AppState.clientFilter = newClient.status;
-                    renderClientsCards();
                     modal.classList.add('hidden');
+                    renderClientsCards();
 
                     if (supabaseClient) {
-                        await supabaseClient.from('nefa_clients').insert([{
-                            name: newClient.name,
-                            phone: newClient.phone,
-                            status: newClient.status,
-                            product: newClient.product,
-                            weight: newClient.weight,
-                            volume: newClient.volume,
-                            modality: newClient.modality,
-                            fob, freight, insurance, duties, taxes, total,
-                            last_note: newClient.lastNote
-                        }]);
+                        const { id, updated_at, ...dbPayload } = newClient;
+                        await supabaseClient.from('nefa_clients').insert([dbPayload]);
                     }
                 });
             });
+
+            // Pestañas Drive / Tareas
+            const tabFilesBtn = document.getElementById('tab-files-btn');
+            const tabTasksBtn = document.getElementById('tab-tasks-btn');
+            tabFilesBtn.addEventListener('click', () => {
+                tabFilesBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                tabTasksBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                document.getElementById('panel-files-content').classList.remove('hidden');
+                document.getElementById('panel-tasks-content').classList.add('hidden');
+            });
+            tabTasksBtn.addEventListener('click', () => {
+                tabTasksBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                tabFilesBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                document.getElementById('panel-tasks-content').classList.remove('hidden');
+                document.getElementById('panel-files-content').classList.add('hidden');
+            });
+
+            // Nueva Tarea
+            document.getElementById('add-task-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const input = document.getElementById('new-task-input');
+                const title = input.value.trim();
+                if (!title) return;
+                input.value = '';
+                const tempId = 't-' + Date.now();
+                AppState.tasks.unshift({ id: tempId, text: title, done: false });
+                renderTasks();
+                if (supabaseClient) {
+                    const { data } = await supabaseClient.from('nefa_tasks').insert([{ chat_id: AppState.activeChatId, title, is_done: false }]).select();
+                    if (data && data[0]) AppState.tasks[0].id = data[0].id;
+                }
+            });
+
+            // Nuevo Canal
+            document.getElementById('add-channel-btn').addEventListener('click', () => {
+                const modal = document.getElementById('custom-modal');
+                document.getElementById('modal-title').textContent = 'Crear Canal de Equipo';
+                document.getElementById('modal-body').innerHTML = `
+                    <form id="create-channel-form" class="space-y-3">
+                        <input type="text" id="new-channel-name" placeholder="ej. ventas-2026" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                        <input type="text" id="new-channel-desc" placeholder="Descripción del canal" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-sm cursor-pointer">Crear Canal</button>
+                    </form>
+                `;
+                modal.classList.remove('hidden');
+                document.getElementById('create-channel-form').addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const rawName = document.getElementById('new-channel-name').value.trim().toLowerCase().replace(/\s+/g, '-');
+                    const desc = document.getElementById('new-channel-desc').value.trim() || 'Canal interno';
+                    const newId = 'chan-' + Date.now();
+                    AppState.channels.push({ id: newId, name: rawName, desc, unread: 0 });
+                    AppState.messages[newId] = [];
+                    modal.classList.add('hidden');
+                    selectChat(newId);
+                    if (supabaseClient) {
+                        await supabaseClient.from('nefa_channels').insert([{ id: newId, name: rawName, description: desc }]);
+                    }
+                });
+            });
+
+            document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('custom-modal').classList.add('hidden'));
+            document.getElementById('mobile-menu-btn').addEventListener('click', () => document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]'));
+            document.getElementById('toggle-right-panel-btn').addEventListener('click', () => document.getElementById('right-workspace-panel').classList.toggle('translate-x-[120%]'));
         });
 
-        // Renderizado de tarjetas de clientes en el sidebar y ficha detallada al hacer clic
-        function renderClientsCards() {
-            const container = document.getElementById('clients-cards-list');
-            if (!container) return;
-
-            const filtered = AppState.clients.filter(c => c.status === AppState.clientFilter);
-            if (filtered.length === 0) {
-                container.innerHTML = `<p class="text-[11px] text-slate-500 text-center py-3">No hay clientes en esta categoría.</p>`;
-                return;
-            }
-
-            container.innerHTML = filtered.map(c => `
-                <div onclick="openClientDetailModal('${c.id}')" class="p-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-sky-400/50 cursor-pointer transition space-y-1.5">
-                    <div class="flex items-center gap-2.5">
-                        <div class="w-8 h-8 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0">
-                            ${c.name.substring(0, 1).toUpperCase()}
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <p class="text-xs font-bold text-white truncate">${c.name}</p>
-                            <p class="text-[10px] text-slate-400 font-mono truncate">${c.phone || 'Sin teléfono'}</p>
-                        </div>
-                        <span class="text-[10px] font-mono font-bold text-amber-400">USD ${c.total}</span>
-                    </div>
-                    <p class="text-[11px] text-sky-400 truncate flex items-center gap-1">
-                        <span>📂</span> <span>${c.product}</span>
-                    </p>
-                </div>
-            `).join('');
+        function openImageModal(url, title) {
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-body').innerHTML = `<img src="${url}" alt="${title}" class="w-full h-auto max-h-[70vh] object-contain mx-auto rounded-xl">`;
+            modal.classList.remove('hidden');
         }
 
+        // 11. FICHA DETALLADA DEL CLIENTE (COTIZACIÓN / OPERACIÓN)
         function openClientDetailModal(clientId) {
             const c = AppState.clients.find(item => item.id === clientId);
             if (!c) return;
-
             const modal = document.getElementById('custom-modal');
-            document.getElementById('modal-title').textContent = 'Ficha de Operación & Cotización';
+            document.getElementById('modal-title').textContent = 'Ficha de Operación';
             document.getElementById('modal-body').innerHTML = `
-                <div class="bg-slate-950/90 rounded-2xl p-4 border border-slate-800 space-y-3 font-sans">
-                    <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
+                <div class="space-y-3 text-sm">
+                    <div class="flex items-start justify-between border-b border-slate-800 pb-3">
                         <div>
-                            <h4 class="text-base font-bold text-white">${c.name}</h4>
-                            <p class="text-xs font-mono text-slate-400">${c.phone || ''}</p>
+                            <h4 class="text-lg font-bold text-white">${c.name}</h4>
+                            <p class="text-xs font-mono text-slate-400">${c.phone || 'Sin teléfono'}</p>
                         </div>
-                        <select id="detail-client-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-sky-300 font-semibold">
+                        <select id="detail-client-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-sky-300 font-bold">
                             <option value="pendiente" ${c.status === 'pendiente' ? 'selected' : ''}>🟡 Pendiente</option>
                             <option value="en_curso" ${c.status === 'en_curso' ? 'selected' : ''}>🔵 En Curso</option>
                             <option value="finalizado" ${c.status === 'finalizado' ? 'selected' : ''}>🟢 Finalizado</option>
                         </select>
                     </div>
 
-                    <div class="pb-3 border-b border-slate-800">
-                        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">PRODUCTO</span>
-                        <p class="text-sm font-bold text-white mt-0.5">${c.product}</p>
+                    <div class="border-b border-slate-800 pb-3">
+                        <p class="text-[10px] font-mono uppercase tracking-wider text-slate-400">PRODUCTO</p>
+                        <p class="text-base font-bold text-white mt-0.5">${c.product}</p>
                     </div>
 
-                    <div class="space-y-1.5 text-xs pb-3 border-b border-slate-800">
-                        <div class="flex justify-between"><span class="text-slate-400">PESO:</span><span class="font-bold text-white">${c.weight}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">VOLUMEN:</span><span class="font-bold text-white">${c.volume}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">MODALIDAD:</span><span class="font-bold text-white">${c.modality}</span></div>
+                    <div class="space-y-1.5 text-xs border-b border-slate-800 pb-3">
+                        <div class="flex justify-between"><span class="text-slate-400">PESO:</span><span class="font-bold text-white">${c.weight || '-'}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">VOLUMEN:</span><span class="font-bold text-white">${c.volume || '-'}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">MODALIDAD:</span><span class="font-bold text-white">${c.modality || 'all_inclusive'}</span></div>
                     </div>
 
-                    <div class="space-y-1.5 text-xs pb-3 border-b border-slate-800">
-                        <div class="flex justify-between"><span class="text-slate-400">FOB:</span><span class="font-bold text-white">USD ${c.fob}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">FLETE:</span><span class="font-bold text-white">USD ${c.freight}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">SEGURO:</span><span class="font-bold text-white">USD ${c.insurance}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">DERECHOS (DI):</span><span class="font-bold text-white">USD ${c.duties}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">IMPUESTOS:</span><span class="font-bold text-white">USD ${c.taxes}</span></div>
+                    <div class="space-y-1.5 text-xs border-b border-slate-800 pb-3 font-mono">
+                        <div class="flex justify-between"><span class="text-slate-400">FOB:</span><span class="font-bold text-white">USD ${c.fob || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">FLETE:</span><span class="font-bold text-white">USD ${c.freight || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">SEGURO:</span><span class="font-bold text-white">USD ${c.insurance || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">DERECHOS (DI):</span><span class="font-bold text-white">USD ${c.duties || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">IMPUESTOS:</span><span class="font-bold text-white">USD ${c.taxes || 0}</span></div>
                     </div>
 
-                    <div class="flex items-center justify-between pt-1">
-                        <span class="text-xs font-bold text-amber-400">TOTAL:</span>
-                        <span class="text-lg font-extrabold text-amber-400">USD ${c.total}</span>
+                    <div class="flex justify-between items-center pt-1 font-mono">
+                        <span class="text-sm font-bold text-amber-400">TOTAL:</span>
+                        <span class="text-lg font-extrabold text-amber-400">USD ${c.total || 0}</span>
                     </div>
                 </div>
             `;
@@ -1811,6 +1744,59 @@
                 }
             });
         }
+
+        // 12. SOPORTE PWA INSTALABLE (MANIFEST + ICONO NEFA + SERVICE WORKER)
+        (function setupPWA() {
+            const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#060b14"/><rect x="115" y="115" width="282" height="282" rx="48" transform="rotate(45 256 256)" fill="none" stroke="#06b6d4" stroke-width="52"/></svg>`;
+            const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+
+            const appleIcon = document.getElementById('pwa-apple-icon');
+            if (appleIcon) appleIcon.href = iconUrl;
+
+            const manifest = {
+                name: 'NEFA LiveWork OS',
+                short_name: 'NEFA OS',
+                start_url: window.location.origin + '/',
+                display: 'standalone',
+                background_color: '#060b14',
+                theme_color: '#060b14',
+                icons: [
+                    { src: iconUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                    { src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                ]
+            };
+
+            const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+            const manifestLink = document.getElementById('pwa-manifest-link');
+            if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+
+            if ('serviceWorker' in navigator && location.protocol === 'https:') {
+                const swCode = `self.addEventListener('fetch', function(e) { e.respondWith(fetch(e.request).catch(function() { return new Response('Offline'); })); });`;
+                const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+            }
+
+            let deferredPrompt = null;
+            const installBtn = document.getElementById('install-pwa-btn');
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredPrompt = e;
+                if (installBtn) {
+                    installBtn.classList.remove('hidden');
+                    installBtn.classList.add('flex');
+                }
+            });
+
+            if (installBtn) {
+                installBtn.addEventListener('click', async () => {
+                    if (!deferredPrompt) return;
+                    deferredPrompt.prompt();
+                    await deferredPrompt.userChoice;
+                    deferredPrompt = null;
+                    installBtn.classList.add('hidden');
+                });
+            }
+        })();
     </script>
 </body>
 </html>
