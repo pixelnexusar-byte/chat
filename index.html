@@ -210,7 +210,7 @@
                         <details class="text-[11px] text-slate-400">
                             <summary class="cursor-pointer hover:text-sky-400 font-mono select-none">⚙️ Configurar servidor nube / local</summary>
                             <div class="pt-2">
-                                <input type="text" id="wa-bridge-url" value="http://localhost:3001" placeholder="https://tu-servidor.onrender.com" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400">
+                                <input type="text" id="wa-bridge-url" value="https://nefa-whatsapp-bridge.onrender.com" placeholder="https://tu-servidor.onrender.com" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400">
                             </div>
                         </details>
 
@@ -583,7 +583,7 @@
             },
             workspaceMode: 'team', // 'team' | 'whatsapp'
             activeChatId: 'chan-general',
-            bridgeUrl: localStorage.getItem('nefa_bridge_url') || 'http://localhost:3001',
+            bridgeUrl: localStorage.getItem('nefa_bridge_url') || 'https://nefa-whatsapp-bridge.onrender.com',
             waConnected: false,
             pendingAttachment: null,
             channels: [
@@ -1343,6 +1343,22 @@
 
             // Cargar QR desde pantalla inicial
             document.getElementById('connect-real-bridge-btn').addEventListener('click', () => {
+                const typedName = document.getElementById('login-username').value.trim();
+                if (!typedName) {
+                    showMsnPopup({
+                        title: 'Escribe tu Nombre Primero',
+                        subtitle: 'Sesión Multiusuario NEFA',
+                        message: 'Ingresa tu nombre en "Tu Nombre o Alias" a la izquierda para crear tu propia sesión de WhatsApp.',
+                        statusColor: 'bg-amber-400',
+                        avatarText: 'ID'
+                    });
+                    document.getElementById('login-username').focus();
+                    return;
+                }
+                AppState.currentUser.name = typedName;
+                AppState.currentUser.role = document.getElementById('login-role').value;
+                localStorage.setItem('nefa_username', typedName);
+
                 const url = document.getElementById('wa-bridge-url').value.trim().replace(/\/$/, '');
                 AppState.bridgeUrl = url;
                 localStorage.setItem('nefa_bridge_url', url);
@@ -1456,7 +1472,7 @@
                         const res = await fetch(`${AppState.bridgeUrl}/send`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ to: phone, text: messageToSend })
+                            body: JSON.stringify({ to: phone, text: messageToSend, session: getUserSessionSlug() })
                         });
                         if (!res.ok) {
                             const errData = await res.json();
