@@ -176,39 +176,51 @@
                                     </select>
                                 </div>
                             </div>
-                            <button type="submit" class="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 transition flex items-center justify-center gap-2 cursor-pointer">
+                            <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 transition flex items-center justify-center gap-2 cursor-pointer">
                                 <i data-lucide="log-in" class="w-4 h-4"></i>
-                                Entrar al Espacio de Trabajo
+                                <span>Entrar al Espacio de Trabajo</span>
                             </button>
                         </form>
                     </div>
                 </div>
 
-                <!-- OPCIÓN B: CONEXIÓN REAL WHATSAPP WEB POR QR -->
+                <!-- OPCIÓN B: CONEXIÓN REAL WHATSAPP WEB POR QR (SIMPLIFICADA 1-CLIC) -->
                 <div class="md:col-span-6 bg-slate-900/70 rounded-2xl p-5 border border-emerald-500/25 flex flex-col justify-between space-y-4">
                     <div class="space-y-3">
                         <div class="flex items-center justify-between">
                             <span class="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-wider">
                                 <i data-lucide="qr-code" class="w-4 h-4"></i>
-                                <span>2. Vincular WhatsApp Real</span>
+                                <span>2. Conectar WhatsApp</span>
                             </span>
-                            <span id="qr-status-pill" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[10px]">ESPERANDO PUENTE</span>
+                            <span id="qr-status-pill" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[10px]">LISTO</span>
                         </div>
 
-                        <div class="flex gap-2">
-                            <input type="text" id="wa-bridge-url" value="http://localhost:3001" placeholder="http://localhost:3001" class="flex-1 bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400">
-                            <button id="connect-real-bridge-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-bold transition cursor-pointer shrink-0">
-                                Cargar QR
+                        <!-- Botón Switch Principal 1-Clic para Ariel -->
+                        <div class="flex items-center justify-between bg-slate-950/80 p-3 rounded-xl border border-slate-800">
+                            <div>
+                                <p class="text-xs font-bold text-white">Activar Vinculación QR</p>
+                                <p class="text-[10px] text-slate-400">Genera tu código para escanear con el celular</p>
+                            </div>
+                            <button id="connect-real-bridge-btn" type="button" class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition cursor-pointer shrink-0">
+                                Generar QR
                             </button>
                         </div>
+
+                        <!-- Configuración avanzada colapsable (oculta para usuarios normales) -->
+                        <details class="text-[11px] text-slate-400">
+                            <summary class="cursor-pointer hover:text-sky-400 font-mono select-none">⚙️ Configurar servidor nube / local</summary>
+                            <div class="pt-2">
+                                <input type="text" id="wa-bridge-url" value="http://localhost:3001" placeholder="https://tu-servidor.onrender.com" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400">
+                            </div>
+                        </details>
 
                         <!-- Contenedor del QR -->
                         <div class="flex flex-col items-center justify-center pt-1">
                             <div class="relative p-3 rounded-2xl bg-white shadow-xl border-2 border-emerald-400/50">
                                 <div class="absolute left-2 right-2 h-0.5 bg-emerald-500 shadow-[0_0_8px_#10b981] animate-scan z-10 pointer-events-none"></div>
-                                <div id="qr-container" class="w-40 h-40 flex items-center justify-center"></div>
+                                <div id="qr-container" class="w-36 h-36 flex items-center justify-center"></div>
                             </div>
-                            <span id="qr-token-label" class="mt-2 text-[11px] font-mono text-slate-400 text-center">Haz clic en "Cargar QR" con tu server.js activo</span>
+                            <span id="qr-token-label" class="mt-2 text-[11px] font-mono text-slate-400 text-center">Toca "Generar QR" para vincular tu WhatsApp</span>
                         </div>
                     </div>
                 </div>
