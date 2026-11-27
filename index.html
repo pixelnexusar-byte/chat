@@ -308,13 +308,26 @@
                         <ul id="channels-list" class="space-y-1"></ul>
                     </div>
 
-                    <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-400/20 text-xs space-y-1.5">
-                        <p class="font-bold text-sky-300 flex items-center gap-1.5">
-                            <i data-lucide="users" class="w-3.5 h-3.5"></i> Sala Colaborativa
-                        </p>
-                        <p class="text-[11px] text-slate-400 leading-relaxed">
-                            Todos los mensajes y archivos en estos canales se sincronizan en vivo con tu equipo en Supabase.
-                        </p>
+                    <!-- SECCIÓN CLIENTES & OPERACIONES (PENDIENTES / EN CURSO / FINALIZADOS) -->
+                    <div class="pt-2 border-t border-slate-800/80 space-y-2.5">
+                        <div class="flex items-center justify-between px-1">
+                            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                                <i data-lucide="briefcase" class="w-3.5 h-3.5"></i> Clientes & Fichas
+                            </span>
+                            <button id="add-client-btn" class="text-slate-400 hover:text-emerald-400 transition cursor-pointer" title="Nueva ficha de cliente">
+                                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- Filtros de Estado de Clientes -->
+                        <div class="grid grid-cols-3 gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+                            <button type="button" data-client-filter="pendiente" class="client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 cursor-pointer">Pendientes</button>
+                            <button type="button" data-client-filter="en_curso" class="client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer">En Curso</button>
+                            <button type="button" data-client-filter="finalizado" class="client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-emerald-300 cursor-pointer">Finalizados</button>
+                        </div>
+
+                        <!-- Tarjetas de Clientes estilo Ficha Rápida -->
+                        <div id="clients-cards-list" class="space-y-2"></div>
                     </div>
                 </div>
 
@@ -566,6 +579,60 @@
                 { id: 'chan-dev', name: 'desarrollo-core', desc: 'Arquitectura, código y despliegues', unread: 0 },
                 { id: 'chan-soporte', name: 'operaciones-clientes', desc: 'Coordinación de casos y entregas', unread: 0 }
             ],
+            clientFilter: 'pendiente',
+            clients: [
+                {
+                    id: 'cli-1',
+                    name: 'Jose Vitor 🛵',
+                    phone: '+157840064934021',
+                    status: 'pendiente',
+                    product: 'Maquinas electricas portatiles',
+                    weight: '16.5 kg',
+                    volume: '-',
+                    modality: 'all_inclusive',
+                    fob: 70,
+                    freight: 0,
+                    insurance: 0,
+                    duties: 0,
+                    taxes: 0,
+                    total: 70,
+                    lastNote: '¿Revisaste cotización?'
+                },
+                {
+                    id: 'cli-2',
+                    name: 'Ivan Felipe',
+                    phone: '+5493514889922',
+                    status: 'en_curso',
+                    product: 'Repuestos industriales CNC',
+                    weight: '42.0 kg',
+                    volume: '0.28 m³',
+                    modality: 'all_inclusive',
+                    fob: 450,
+                    freight: 120,
+                    insurance: 15,
+                    duties: 45,
+                    taxes: 30,
+                    total: 660,
+                    lastNote: 'Hola Ivan, ¿pudiste revisar la cotización?'
+                },
+                {
+                    id: 'cli-3',
+                    name: 'Fran',
+                    phone: '+5491165432100',
+                    status: 'finalizado',
+                    product: 'Insumos electrónicos',
+                    weight: '8.2 kg',
+                    volume: '0.05 m³',
+                    modality: 'door_to_door',
+                    fob: 210,
+                    freight: 55,
+                    insurance: 10,
+                    duties: 20,
+                    taxes: 15,
+                    total: 310,
+                    lastNote: 'Un gusto • 📁 mi envio'
+                }
+            ],
             whatsappContacts: JSON.parse(localStorage.getItem('nefa_wa_contacts') || '[]'),
             messages: {},
             sharedFiles: [],
@@ -669,7 +736,30 @@
                 AppState.tasks = dbTasks.map(t => ({ id: t.id, text: t.title, done: t.is_done }));
             }
 
+            // Cargar clientes y cotizaciones desde Supabase
+            const { data: dbClients } = await supabaseClient.from('nefa_clients').select('*').order('created_at', { ascending: false });
+            if (dbClients && dbClients.length > 0) {
+                AppState.clients = dbClients.map(c => ({
+                    id: c.id,
+                    name: c.name,
+                    phone: c.phone || '',
+                    status: c.status || 'pendiente',
+                    product: c.product,
+                    weight: c.weight || '-',
+                    volume: c.volume || '-',
+                    modality: c.modality || 'all_inclusive',
+                    fob: Number(c.fob || 0),
+                    freight: Number(c.freight || 0),
+                    insurance: Number(c.insurance || 0),
+                    duties: Number(c.duties || 0),
+                    taxes: Number(c.taxes || 0),
+                    total: Number(c.total || 0),
+                    lastNote: c.last_note || ''
+                }));
+            }
+
             renderSidebar();
+            renderClientsCards();
             renderMessages();
             renderWorkspaceFiles();
             renderTasks();
@@ -1045,16 +1135,16 @@
         function openImageModal(url, title) {
             const modal = document.getElementById('custom-modal');
             document.getElementById('modal-title').textContent = title;
-            document.getElementById('modal-body').innerHTML = `
-                <div class="rounded-xl overflow-hidden border border-slate-700 bg-slate-950">
-                    <img src="${url}" alt="${title}" class="w-full h-auto max-h-[70vh] object-contain mx-auto">
-                </div>
-            `;
-            modal.classList.remove('hidden');
-        }
-
-        // 9. CONEXIÓN REAL CON PUENTE WHATSAPP (QR + POLLING + ENVÍO REAL)
+        // 9. CONEXIÓN REAL CON PUENTE WHATSAPP (MULTISESIÓN POR USUARIO)
         let waPollInterval = null;
+
+        function getUserSessionSlug() {
+            return (AppState.currentUser.name || 'default')
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-z0-9]/g, '_') || 'default';
+        }
 
         function updateWaConnectionUI(connected) {
             AppState.waConnected = connected;
@@ -1073,8 +1163,9 @@
 
         async function requestRealQR(bridgeUrl, targetContainerId = 'qr-container', targetLabelId = 'qr-token-label') {
             try {
-                document.getElementById(targetLabelId).textContent = 'CONECTANDO CON SERVIDOR...';
-                const res = await fetch(`${bridgeUrl}/qr`);
+                const sessionSlug = getUserSessionSlug();
+                document.getElementById(targetLabelId).textContent = `SOLICITANDO QR (${sessionSlug})...`;
+                const res = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionSlug)}`);
                 const data = await res.json();
 
                 if (data.status === 'connected') {
@@ -1104,7 +1195,7 @@
                     // Esperar escaneo del teléfono
                     const waitScan = setInterval(async () => {
                         try {
-                            const check = await fetch(`${bridgeUrl}/qr`);
+                            const check = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionSlug)}`);
                             const checkData = await check.json();
                             if (checkData.status === 'connected') {
                                 clearInterval(waitScan);
@@ -1140,7 +1231,8 @@
             if (waPollInterval) clearInterval(waPollInterval);
             waPollInterval = setInterval(async () => {
                 try {
-                    const res = await fetch(`${bridgeUrl}/messages`);
+                    const sessionSlug = getUserSessionSlug();
+                    const res = await fetch(`${bridgeUrl}/messages?session=${encodeURIComponent(sessionSlug)}`);
                     const data = await res.json();
                     updateWaConnectionUI(data.status === 'connected');
 
@@ -1153,22 +1245,23 @@
                             if (!contact) {
                                 contact = { id: chatId, name: msg.sender, phone: phone, unread: 1 };
                                 AppState.whatsappContacts.unshift(contact);
-                                localStorage.setItem('nefa_wa_contacts', JSON.stringify(AppState.whatsappContacts));
-                            } else {
-                                contact.unread = (contact.unread || 0) + 1;
-                            }
+                // Si estamos en un chat de WhatsApp, enviarlo REALMENTE por el puente Node.js con la sesión del usuario
+                if (AppState.activeChatId.startsWith('wa-')) {
+                    const phone = AppState.activeChatId.replace('wa-', '');
+                    const messageToSend = newMsg.attachment?.url
+                        ? `${text} ${newMsg.attachment.url}`.trim()
+                        : text;
 
-                            if (!AppState.messages[chatId]) AppState.messages[chatId] = [];
-                            const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                            AppState.messages[chatId].push({
-                                id: msg.id,
-                                sender: msg.sender,
-                                role: 'WhatsApp Real',
-                                time,
-                                text: msg.text,
-                                isMe: false,
-                                avatarText: msg.sender.substring(0, 2).toUpperCase()
-                            });
+                    try {
+                        const res = await fetch(`${AppState.bridgeUrl}/send`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                to: phone,
+                                text: messageToSend,
+                                session: getUserSessionSlug()
+                            })
+                        });
 
                             renderSidebar();
                             if (AppState.activeChatId === chatId) renderMessages();
@@ -1496,7 +1589,193 @@
             document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('custom-modal').classList.add('hidden'));
             document.getElementById('mobile-menu-btn').addEventListener('click', () => document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]'));
             document.getElementById('toggle-right-panel-btn').addEventListener('click', () => document.getElementById('right-workspace-panel').classList.toggle('translate-x-[120%]'));
+
+            // Filtros de Clientes (Pendientes / En Curso / Finalizados)
+            document.querySelectorAll('.client-filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    AppState.clientFilter = btn.dataset.clientFilter;
+                    document.querySelectorAll('.client-filter-btn').forEach(b => {
+                        b.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-white cursor-pointer';
+                    });
+                    if (AppState.clientFilter === 'pendiente') {
+                        btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 cursor-pointer';
+                    } else if (AppState.clientFilter === 'en_curso') {
+                        btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer';
+                    } else {
+                        btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 cursor-pointer';
+                    }
+                    renderClientsCards();
+                });
+            });
+
+            // Modal para agregar nueva ficha de cliente
+            document.getElementById('add-client-btn').addEventListener('click', () => {
+                const modal = document.getElementById('custom-modal');
+                document.getElementById('modal-title').textContent = 'Nueva Ficha de Cliente / Cotización';
+                document.getElementById('modal-body').innerHTML = `
+                    <form id="new-client-form" class="space-y-2.5 text-xs">
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="cli-name" required placeholder="Nombre Cliente (ej. Jose Vitor)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                            <input type="text" id="cli-phone" placeholder="Teléfono (+549...)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="cli-product" required placeholder="Producto (ej. Máquinas CNC)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                            <select id="cli-status" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                                <option value="pendiente">🟡 Pendiente</option>
+                                <option value="en_curso">🔵 En Curso</option>
+                                <option value="finalizado">🟢 Finalizado</option>
+                            </select>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2">
+                            <input type="text" id="cli-weight" placeholder="Peso (16.5 kg)" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <input type="text" id="cli-volume" placeholder="Volumen (-)" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <input type="text" id="cli-modality" value="all_inclusive" placeholder="Modalidad" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                        </div>
+                        <div class="grid grid-cols-3 gap-2">
+                            <input type="number" step="0.01" id="cli-fob" placeholder="FOB USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <input type="number" step="0.01" id="cli-freight" placeholder="Flete USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <input type="number" step="0.01" id="cli-insurance" placeholder="Seguro USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="number" step="0.01" id="cli-duties" placeholder="Derechos (DI) USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                            <input type="number" step="0.01" id="cli-taxes" placeholder="Impuestos USD" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                        </div>
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 text-slate-950 font-bold text-sm cursor-pointer">
+                            Guardar Ficha de Cliente
+                        </button>
+                    </form>
+                `;
+                modal.classList.remove('hidden');
+
+                document.getElementById('new-client-form').addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const fob = parseFloat(document.getElementById('cli-fob').value) || 0;
+                    const freight = parseFloat(document.getElementById('cli-freight').value) || 0;
+                    const insurance = parseFloat(document.getElementById('cli-insurance').value) || 0;
+                    const duties = parseFloat(document.getElementById('cli-duties').value) || 0;
+                    const taxes = parseFloat(document.getElementById('cli-taxes').value) || 0;
+                    const total = fob + freight + insurance + duties + taxes;
+
+                    const newClient = {
+                        id: 'cli-' + Date.now(),
+                        name: document.getElementById('cli-name').value.trim(),
+                        phone: document.getElementById('cli-phone').value.trim(),
+                        status: document.getElementById('cli-status').value,
+                        product: document.getElementById('cli-product').value.trim(),
+                        weight: document.getElementById('cli-weight').value.trim() || '-',
+                        volume: document.getElementById('cli-volume').value.trim() || '-',
+                        modality: document.getElementById('cli-modality').value.trim() || 'all_inclusive',
+                        fob, freight, insurance, duties, taxes, total,
+                        lastNote: `Cotización USD ${total}`
+                    };
+
+                    AppState.clients.unshift(newClient);
+                    AppState.clientFilter = newClient.status;
+                    renderClientsCards();
+                    modal.classList.add('hidden');
+
+                    if (supabaseClient) {
+                        await supabaseClient.from('nefa_clients').insert([{
+                            name: newClient.name,
+                            phone: newClient.phone,
+                            status: newClient.status,
+                            product: newClient.product,
+                            weight: newClient.weight,
+                            volume: newClient.volume,
+                            modality: newClient.modality,
+                            fob, freight, insurance, duties, taxes, total,
+                            last_note: newClient.lastNote
+                        }]);
+                    }
+                });
+            });
         });
+
+        // Renderizado de tarjetas de clientes en el sidebar y ficha detallada al hacer clic
+        function renderClientsCards() {
+            const container = document.getElementById('clients-cards-list');
+            if (!container) return;
+
+            const filtered = AppState.clients.filter(c => c.status === AppState.clientFilter);
+            if (filtered.length === 0) {
+                container.innerHTML = `<p class="text-[11px] text-slate-500 text-center py-3">No hay clientes en esta categoría.</p>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(c => `
+                <div onclick="openClientDetailModal('${c.id}')" class="p-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-sky-400/50 cursor-pointer transition space-y-1.5">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0">
+                            ${c.name.substring(0, 1).toUpperCase()}
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-bold text-white truncate">${c.name}</p>
+                            <p class="text-[10px] text-slate-400 font-mono truncate">${c.phone || 'Sin teléfono'}</p>
+                        </div>
+                        <span class="text-[10px] font-mono font-bold text-amber-400">USD ${c.total}</span>
+                    </div>
+                    <p class="text-[11px] text-sky-400 truncate flex items-center gap-1">
+                        <span>📂</span> <span>${c.product}</span>
+                    </p>
+                </div>
+            `).join('');
+        }
+
+        function openClientDetailModal(clientId) {
+            const c = AppState.clients.find(item => item.id === clientId);
+            if (!c) return;
+
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = 'Ficha de Operación & Cotización';
+            document.getElementById('modal-body').innerHTML = `
+                <div class="bg-slate-950/90 rounded-2xl p-4 border border-slate-800 space-y-3 font-sans">
+                    <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
+                        <div>
+                            <h4 class="text-base font-bold text-white">${c.name}</h4>
+                            <p class="text-xs font-mono text-slate-400">${c.phone || ''}</p>
+                        </div>
+                        <select id="detail-client-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-sky-300 font-semibold">
+                            <option value="pendiente" ${c.status === 'pendiente' ? 'selected' : ''}>🟡 Pendiente</option>
+                            <option value="en_curso" ${c.status === 'en_curso' ? 'selected' : ''}>🔵 En Curso</option>
+                            <option value="finalizado" ${c.status === 'finalizado' ? 'selected' : ''}>🟢 Finalizado</option>
+                        </select>
+                    </div>
+
+                    <div class="pb-3 border-b border-slate-800">
+                        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">PRODUCTO</span>
+                        <p class="text-sm font-bold text-white mt-0.5">${c.product}</p>
+                    </div>
+
+                    <div class="space-y-1.5 text-xs pb-3 border-b border-slate-800">
+                        <div class="flex justify-between"><span class="text-slate-400">PESO:</span><span class="font-bold text-white">${c.weight}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">VOLUMEN:</span><span class="font-bold text-white">${c.volume}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">MODALIDAD:</span><span class="font-bold text-white">${c.modality}</span></div>
+                    </div>
+
+                    <div class="space-y-1.5 text-xs pb-3 border-b border-slate-800">
+                        <div class="flex justify-between"><span class="text-slate-400">FOB:</span><span class="font-bold text-white">USD ${c.fob}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">FLETE:</span><span class="font-bold text-white">USD ${c.freight}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">SEGURO:</span><span class="font-bold text-white">USD ${c.insurance}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">DERECHOS (DI):</span><span class="font-bold text-white">USD ${c.duties}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">IMPUESTOS:</span><span class="font-bold text-white">USD ${c.taxes}</span></div>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-xs font-bold text-amber-400">TOTAL:</span>
+                        <span class="text-lg font-extrabold text-amber-400">USD ${c.total}</span>
+                    </div>
+                </div>
+            `;
+            modal.classList.remove('hidden');
+
+            document.getElementById('detail-client-status').addEventListener('change', async (e) => {
+                c.status = e.target.value;
+                renderClientsCards();
+                if (supabaseClient && !c.id.startsWith('cli-')) {
+                    await supabaseClient.from('nefa_clients').update({ status: c.status }).eq('id', c.id);
+                }
+            });
+        }
     </script>
 </body>
 </html>
