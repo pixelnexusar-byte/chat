@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="NEFA iPad">
+    <link rel="apple-touch-icon" id="ipad-apple-icon">
     <title>NEFA LiveWork OS // iPad Edition</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
@@ -536,6 +538,7 @@
                     <button id="btn-tab-comex" class="tab-btn" onclick="switchMode('comex')">CBM</button>
                     <button id="btn-tab-wa" class="tab-btn tab-btn-wa" onclick="switchMode('wa')">WhatsApp</button>
                 </div>
+                <button class="action-pill" onclick="showInstallGuide()" title="Instalar como App">📲 App</button>
                 <button class="btn-exit" onclick="logoutApp()">Salir</button>
             </div>
         </div>
@@ -604,589 +607,53 @@
         <div id="call-iframe-box" class="flex-1" style="background:#000;"></div>
     </div>
 
+    <!-- MODAL INSTRUCCIONES INSTALAR EN IPAD -->
+    <div id="install-modal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(2,6,23,0.88); z-index:999; padding:24px;">
+        <div class="card" style="max-width:420px; margin:60px auto 0 auto; text-align:center; border-color:#38bdf8;">
+            <div class="card-title">Instalar NEFA en tu iPad</div>
+            <p class="sub-text" style="color:#e2e8f0;">Para abrirlo a pantalla completa como una App nativa:</p>
+            <p class="sub-text" style="text-align:left; background:#060d1a; padding:12px; border-radius:12px; border:1px solid #1b3252;">
+                1. Toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba) en la barra de Safari.<br><br>
+                2. Desliza y toca <strong>"Añadir a pantalla de inicio"</strong>.<br><br>
+                3. Toca <strong>Añadir</strong> arriba a la derecha.
+            </p>
+            <button class="btn btn-blue" onclick="document.getElementById('install-modal').style.display='none'">Entendido</button>
+        </div>
+    </div>
+
     <script>
-        var SUPABASE_URL = 'https://gldikhvrjgedgjsgnquj.supabase.co';
-        var SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdsZGlraHZyamdlZGdqc2ducXVqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3ODE2MTUsImV4cCI6MjExMTM1NzYxNX0.QqvshNeYXhUJYEcmVquC9RDNakQuHGJyUFKbQ6S8gv0';
-        var BRIDGE_URL = 'https://nefa-whatsapp-bridge.onrender.com';
-
-        var currentUser = '';
-        var currentRole = 'Equipo NEFA';
-        var currentMode = 'team';
-        var activeChatId = 'chan-general';
-        var pollTimer = null;
-
-        var channelsList = [
-            { id: 'chan-general', name: 'general-hq' },
-            { id: 'chan-dev', name: 'desarrollo-core' },
-            { id: 'chan-soporte', name: 'operaciones-clientes' }
-        ];
-
-        var waContacts = [];
-        var localMessages = {
-            'chan-general': [
-                { sender: 'Sistema NEFA', text: 'Bienvenido a NEFA LiveWork OS (Edición iPad).', time: '09:00' }
-            ]
-        };
-
-        var clientsList = [
-            {
-                id: 'cli-1',
-                name: 'Jose Vitor',
-                phone: '+157840064934021',
-                status: 'pendiente',
-                product: 'Maquinas electricas portatiles',
-                weight: '16.5 kg',
-                volume: '-',
-                modality: 'all_inclusive',
-                fob: 70,
-                freight: 0,
-                insurance: 0,
-                duties: 0,
-                taxes: 0,
-                total: 70
-            },
-            {
-                id: 'cli-2',
-                name: 'Ivan Felipe',
-                phone: '+5493514889922',
-                status: 'en_curso',
-                product: 'Repuestos industriales CNC',
-                weight: '42.0 kg',
-                volume: '0.28 m³',
-                modality: 'all_inclusive',
-                fob: 450,
-                freight: 120,
-                insurance: 15,
-                duties: 45,
-                taxes: 30,
-                total: 660
-            }
-        ];
-
-        function toggleMobileSidebar() {
-            var sb = document.getElementById('sidebar-list');
-            var bd = document.getElementById('sidebar-backdrop');
-            if (sb.className.indexOf('open') !== -1) {
-                closeMobileSidebar();
-            } else {
-                sb.className = 'sidebar open';
-                bd.className = 'sidebar-backdrop open';
-            }
-        }
-
-        function closeMobileSidebar() {
-            document.getElementById('sidebar-list').className = 'sidebar';
-            document.getElementById('sidebar-backdrop').className = 'sidebar-backdrop';
-        }
-
-        function getSessionSlug() {
-            var clean = (currentUser || 'default').toLowerCase().replace(/[^a-z0-9]/g, '_');
-            return clean || 'default';
-        }
-
-        function apiRequest(method, url, headers, bodyObj, callback) {
-            var xhr = new XMLHttpRequest();
-            xhr.open(method, url, true);
-            for (var k in headers) {
-                if (headers.hasOwnProperty(k)) {
-                    xhr.setRequestHeader(k, headers[k]);
-                }
-            }
-            xhr.onreadystatechange = function() {
-                if (xhr.readyState === 4) {
-                    var parsed = null;
-                    try { parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) {}
-                    if (callback) callback(xhr.status, parsed);
-                }
-            };
-            xhr.send(bodyObj ? JSON.stringify(bodyObj) : null);
-        }
-
-        function enterApp() {
-            var nameVal = document.getElementById('user-name-input').value.replace(/^\s+|\s+$/g, '');
-            if (!nameVal) {
-                nameVal = 'Operador iPad';
-            }
-            currentUser = nameVal;
-            currentRole = document.getElementById('user-role-input').value;
-
-            try {
-                localStorage.setItem('nefa_ipad_user', currentUser);
-            } catch (e) {}
-
-            document.getElementById('top-user-label').innerHTML = currentUser;
-            document.getElementById('top-avatar-initials').innerHTML = currentUser.substring(0, 2).toUpperCase();
-            document.getElementById('login-screen').style.display = 'none';
-            document.getElementById('workspace').style.display = '-webkit-flex';
-            document.getElementById('workspace').style.display = 'flex';
-
-            switchMode('team');
-            syncSupabaseData();
-
-            if (pollTimer) clearInterval(pollTimer);
-            pollTimer = setInterval(function() {
-                syncSupabaseData();
-                pollWhatsAppMessages();
-            }, 3500);
-        }
-
-        function logoutApp() {
-            if (pollTimer) clearInterval(pollTimer);
-            document.getElementById('workspace').style.display = 'none';
-            document.getElementById('login-screen').style.display = 'block';
-        }
-
-        function loadWhatsAppQR() {
-            var nameVal = document.getElementById('user-name-input').value.replace(/^\s+|\s+$/g, '');
-            if (!nameVal) {
-                document.getElementById('qr-status-text').innerHTML = 'Escribe tu nombre arriba primero.';
-                return;
-            }
-            currentUser = nameVal;
-            var statusEl = document.getElementById('qr-status-text');
-            var qrBox = document.getElementById('qr-box');
-            statusEl.innerHTML = 'Conectando con Render (' + getSessionSlug() + ')...';
-
-            apiRequest('GET', BRIDGE_URL + '/qr?session=' + encodeURIComponent(getSessionSlug()), {}, null, function(status, data) {
-                if (status >= 200 && status < 300 && data) {
-                    if (data.status === 'connected') {
-                        statusEl.innerHTML = '¡WhatsApp vinculado! Entrando...';
-                        enterApp();
-                        switchMode('wa');
-                        return;
-                    }
-                    if (data.qr) {
-                        qrBox.style.display = 'inline-block';
-                        qrBox.innerHTML = '';
-                        new QRCode(qrBox, {
-                            text: data.qr,
-                            width: 170,
-                            height: 170,
-                            colorDark: '#0f172a',
-                            colorLight: '#ffffff'
-                        });
-                        statusEl.innerHTML = 'Escanea el QR con WhatsApp en tu celular.';
-
-                        var waitTimer = setInterval(function() {
-                            apiRequest('GET', BRIDGE_URL + '/qr?session=' + encodeURIComponent(getSessionSlug()), {}, null, function(st, chk) {
-                                if (st === 200 && chk && chk.status === 'connected') {
-                                    clearInterval(waitTimer);
-                                    enterApp();
-                                    switchMode('wa');
-                                }
-                            });
-                        }, 3000);
-                    } else {
-                        statusEl.innerHTML = 'Despertando servidor... Toca Generar QR nuevamente en 10 seg.';
-                    }
-                } else {
-                    statusEl.innerHTML = 'Error al contactar servidor puente.';
-                }
-            });
-        }
-
-        function switchMode(mode) {
-            currentMode = mode;
-            document.getElementById('btn-tab-team').className = 'tab-btn' + (mode === 'team' ? ' active' : '');
-            document.getElementById('btn-tab-clients').className = 'tab-btn' + (mode === 'clients' ? ' active' : '');
-            document.getElementById('btn-tab-comex').className = 'tab-btn' + (mode === 'comex' ? ' active' : '');
-            document.getElementById('btn-tab-wa').className = 'tab-btn tab-btn-wa' + (mode === 'wa' ? ' active' : '');
-
-            document.getElementById('new-wa-btn').style.display = (mode === 'wa') ? 'inline-block' : 'none';
-            document.getElementById('new-client-btn').style.display = (mode === 'clients') ? 'inline-block' : 'none';
-            document.getElementById('btn-voice-call').style.display = (mode === 'team') ? 'inline-block' : 'none';
-            document.getElementById('btn-video-call').style.display = (mode === 'team') ? 'inline-block' : 'none';
-
-            var isChatMode = (mode === 'team' || mode === 'wa');
-            document.getElementById('messages-container').style.display = isChatMode ? 'block' : 'none';
-            document.getElementById('input-bar').style.display = isChatMode ? 'flex' : 'none';
-            document.getElementById('comex-panel').style.display = (mode === 'comex') ? 'block' : 'none';
-
-            if (mode === 'team') {
-                document.getElementById('active-badge').innerHTML = 'EQUIPO';
-                selectChat('chan-general', '#general-hq');
-            } else if (mode === 'wa') {
-                document.getElementById('active-badge').innerHTML = 'WHATSAPP';
-                if (waContacts.length > 0) {
-                    selectChat(waContacts[0].id, waContacts[0].name);
-                } else {
-                    activeChatId = '';
-                    document.getElementById('active-title').innerHTML = 'WhatsApp Web';
-                    document.getElementById('messages-container').innerHTML = '<p style="text-align:center; margin-top:40px; color:#94a3b8;">Toca "+ Chat WA" arriba a la derecha para escribir a un número.</p>';
-                }
-            } else if (mode === 'clients') {
-                document.getElementById('messages-container').style.display = 'block';
-                document.getElementById('active-title').innerHTML = 'Fichas de Clientes';
-                document.getElementById('active-badge').innerHTML = 'CRM';
-                if (clientsList.length > 0) {
-                    showClientDetail(0);
-                } else {
-                    document.getElementById('messages-container').innerHTML = '<p style="text-align:center; margin-top:40px; color:#94a3b8;">Abre el menú ☰ o toca "+ Cliente" para agregar una ficha.</p>';
-                }
-            } else if (mode === 'comex') {
-                document.getElementById('active-title').innerHTML = 'Calculadora CBM';
-                document.getElementById('active-badge').innerHTML = 'COMEX';
-            }
-            renderSidebar();
-        }
-
-        function selectChat(id, title) {
-            activeChatId = id;
-            document.getElementById('active-title').innerHTML = title;
-            closeMobileSidebar();
-            renderSidebar();
-            renderMessages();
-        }
-
-        function renderSidebar() {
-            var side = document.getElementById('sidebar-list');
-            var html = '';
-            var i;
-
-            if (currentMode === 'team') {
-                html += '<div class="sidebar-section-label">Canales de Equipo</div>';
-                for (i = 0; i < channelsList.length; i++) {
-                    var ch = channelsList[i];
-                    var act = (ch.id === activeChatId) ? ' active' : '';
-                    html += '<div class="list-item' + act + '" onclick="selectChat(\'' + ch.id + '\', \'#' + ch.name + '\')"># ' + ch.name + '</div>';
-                }
-            } else if (currentMode === 'wa') {
-                html += '<div class="sidebar-section-label" style="color:#34d399;">Chats WhatsApp</div>';
-                if (waContacts.length === 0) {
-                    html += '<p style="font-size:12px; padding:8px; color:#94a3b8;">Sin conversaciones activas.</p>';
-                } else {
-                    for (i = 0; i < waContacts.length; i++) {
-                        var wa = waContacts[i];
-                        var actWa = (wa.id === activeChatId) ? ' active' : '';
-                        html += '<div class="list-item' + actWa + '" onclick="selectChat(\'' + wa.id + '\', \'' + wa.name + '\')"><strong>' + wa.name + '</strong><br><span style="font-size:11px; color:#94a3b8;">+' + wa.phone + '</span></div>';
-                    }
-                }
-            } else if (currentMode === 'clients') {
-                html += '<div class="sidebar-section-label" style="color:#fbbf24;">Operaciones & Cotizaciones</div>';
-                for (i = 0; i < clientsList.length; i++) {
-                    var cli = clientsList[i];
-                    html += '<div class="list-item" onclick="showClientDetail(' + i + '); closeMobileSidebar();"><strong>' + cli.name + '</strong><br><span style="font-size:12px; color:#38bdf8;">' + cli.product + '</span><br><span style="font-size:11px; color:#fbbf24; font-weight:bold;">USD ' + (cli.total || 0) + ' • ' + cli.status + '</span></div>';
-                }
-            } else if (currentMode === 'comex') {
-                html += '<div class="sidebar-section-label">Herramientas Logísticas</div>';
-                html += '<div class="list-item active" onclick="closeMobileSidebar()">📦 Cubicaje CBM (m³)</div>';
-            }
-            side.innerHTML = html;
-        }
-
-        function showClientDetail(idx) {
-            var c = clientsList[idx];
-            if (!c) return;
-            document.getElementById('active-title').innerHTML = c.name;
-            var html = '<div class="quote-card">' +
-                '<div class="flex items-center justify-between" style="border-bottom:1px solid #1e3a5f; padding-bottom:12px; margin-bottom:12px;">' +
-                    '<div><div style="font-size:18px; font-weight:bold; color:#ffffff;">' + c.name + '</div><div style="font-size:12px; color:#94a3b8;">' + (c.phone || 'Sin teléfono') + '</div></div>' +
-                    '<select onchange="updateClientStatus(' + idx + ', this.value)" style="width:auto; height:36px; margin:0; font-size:13px; padding:4px 10px;">' +
-                        '<option value="pendiente"' + (c.status === 'pendiente' ? ' selected' : '') + '>🟡 Pendiente</option>' +
-                        '<option value="en_curso"' + (c.status === 'en_curso' ? ' selected' : '') + '>🔵 En Curso</option>' +
-                        '<option value="finalizado"' + (c.status === 'finalizado' ? ' selected' : '') + '>🟢 Finalizado</option>' +
-                    '</select>' +
-                '</div>' +
-                '<div style="margin-bottom:12px;"><span style="font-size:10px; color:#38bdf8; font-weight:bold; letter-spacing:0.8px;">PRODUCTO</span><div style="font-size:16px; font-weight:bold; color:#ffffff; margin-top:2px;">' + c.product + '</div></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">PESO:</span><span class="quote-val">' + (c.weight || '-') + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">VOLUMEN:</span><span class="quote-val">' + (c.volume || '-') + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">MODALIDAD:</span><span class="quote-val">' + (c.modality || 'all_inclusive') + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">FOB:</span><span class="quote-val">USD ' + (c.fob || 0) + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">FLETE:</span><span class="quote-val">USD ' + (c.freight || 0) + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">SEGURO:</span><span class="quote-val">USD ' + (c.insurance || 0) + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">DERECHOS (DI):</span><span class="quote-val">USD ' + (c.duties || 0) + '</span></div>' +
-                '<div class="quote-row flex justify-between"><span class="quote-label">IMPUESTOS:</span><span class="quote-val">USD ' + (c.taxes || 0) + '</span></div>' +
-                '<div class="flex justify-between items-center" style="padding-top:14px; margin-top:6px;"><span style="font-size:14px; font-weight:bold; color:#fbbf24;">TOTAL:</span><span style="font-size:22px; font-weight:bold; color:#fbbf24;">USD ' + (c.total || 0) + '</span></div>' +
-            '</div>';
-            document.getElementById('messages-container').innerHTML = html;
-        }
-
-        function updateClientStatus(idx, newStatus) {
-            var c = clientsList[idx];
-            if (!c) return;
-            c.status = newStatus;
-            renderSidebar();
-            if (c.id && String(c.id).indexOf('cli-') !== 0) {
-                apiRequest('PATCH', SUPABASE_URL + '/rest/v1/nefa_clients?id=eq.' + encodeURIComponent(c.id), {
-                    'apikey': SUPABASE_KEY,
-                    'Authorization': 'Bearer ' + SUPABASE_KEY,
-                    'Content-Type': 'application/json'
-                }, { status: newStatus });
-            }
-        }
-
-        function promptNewClient() {
-            var name = prompt('Nombre del Cliente (ej. Jose Vitor):');
-            if (!name) return;
-            var phone = prompt('Teléfono con código de país (ej. +549351...):') || '';
-            var product = prompt('Producto / Mercadería:') || 'Carga general';
-            var weight = prompt('Peso (ej. 16.5 kg):') || '-';
-            var fob = parseFloat(prompt('Valor FOB en USD (ej. 70):')) || 0;
-            var freight = parseFloat(prompt('Valor Flete en USD (ej. 0):')) || 0;
-            var total = fob + freight;
-
-            var newCli = {
-                id: 'cli-' + new Date().getTime(),
-                name: name,
-                phone: phone,
-                status: 'pendiente',
-                product: product,
-                weight: weight,
-                volume: '-',
-                modality: 'all_inclusive',
-                fob: fob,
-                freight: freight,
-                insurance: 0,
-                duties: 0,
-                taxes: 0,
-                total: total
-            };
-            clientsList.unshift(newCli);
-            renderSidebar();
-            showClientDetail(0);
-
-            apiRequest('POST', SUPABASE_URL + '/rest/v1/nefa_clients', {
-                'apikey': SUPABASE_KEY,
-                'Authorization': 'Bearer ' + SUPABASE_KEY,
-                'Content-Type': 'application/json'
-            }, {
-                name: name,
-                phone: phone,
-                status: 'pendiente',
-                product: product,
-                weight: weight,
-                fob: fob,
-                freight: freight,
-                total: total
-            });
-        }
-
-        function renderMessages() {
-            var box = document.getElementById('messages-container');
-            var list = localMessages[activeChatId] || [];
-            if (list.length === 0) {
-                box.innerHTML = '<p style="text-align:center; margin-top:40px; color:#94a3b8;">Aún no hay mensajes en esta conversación.</p>';
-                return;
-            }
-            var html = '';
-            for (var i = 0; i < list.length; i++) {
-                var m = list[i];
-                if (m.text && m.text.indexOf('Zumbido') !== -1) {
-                    html += '<div class="nudge-banner"><span class="nudge-pill">⚡ ' + m.sender + ' envió un Zumbido (' + m.time + ')</span></div>';
-                } else {
-                    var isMe = (m.sender === currentUser);
-                    html += '<div class="msg-row"><div class="msg-bubble ' + (isMe ? 'msg-out' : 'msg-in') + '">' +
-                        '<div class="msg-meta">' + m.sender + ' • ' + m.time + '</div>' +
-                        '<div>' + m.text + '</div>' +
-                    '</div></div>';
-                }
-            }
-            box.innerHTML = html;
-            box.scrollTop = box.scrollHeight;
-        }
-
-        function sendMessage() {
-            var inp = document.getElementById('msg-input');
-            var txt = inp.value.replace(/^\s+|\s+$/g, '');
-            if (!txt || !activeChatId) return;
-
-            var now = new Date();
-            var timeStr = now.getHours() + ':' + (now.getMinutes() < 10 ? '0' : '') + now.getMinutes();
-
-            if (!localMessages[activeChatId]) localMessages[activeChatId] = [];
-            localMessages[activeChatId].push({ sender: currentUser, text: txt, time: timeStr });
-            inp.value = '';
-            renderMessages();
-
-            if (activeChatId.indexOf('wa-') === 0) {
-                var phone = activeChatId.replace('wa-', '');
-                apiRequest('POST', BRIDGE_URL + '/send', { 'Content-Type': 'application/json' }, {
-                    to: phone,
-                    text: txt,
-                    session: getSessionSlug()
-                });
-            } else {
-                apiRequest('POST', SUPABASE_URL + '/rest/v1/nefa_messages', {
-                    'apikey': SUPABASE_KEY,
-                    'Authorization': 'Bearer ' + SUPABASE_KEY,
-                    'Content-Type': 'application/json'
-                }, {
-                    chat_id: activeChatId,
-                    sender: currentUser,
-                    role: currentRole,
-                    content: txt
-                });
-            }
-        }
-
-        function promptNewWaChat() {
-            var phone = prompt('Ingresa el número con código de país (ej. 5493511234567):');
-            if (!phone) return;
-            var cleanPhone = phone.replace(/\D/g, '');
-            var name = prompt('Nombre del contacto:') || ('+' + cleanPhone);
-            var chatId = 'wa-' + cleanPhone;
-            waContacts.unshift({ id: chatId, name: name, phone: cleanPhone });
-            localMessages[chatId] = [];
-            selectChat(chatId, name);
-        }
-
-        function syncSupabaseData() {
-            if (currentMode === 'team' && activeChatId) {
-                apiRequest('GET', SUPABASE_URL + '/rest/v1/nefa_messages?chat_id=eq.' + encodeURIComponent(activeChatId) + '&order=created_at.asc&limit=50', {
-                    'apikey': SUPABASE_KEY,
-                    'Authorization': 'Bearer ' + SUPABASE_KEY
-                }, null, function(st, rows) {
-                    if (st === 200 && rows) {
-                        var mapped = [];
-                        for (var i = 0; i < rows.length; i++) {
-                            var r = rows[i];
-                            mapped.push({
-                                sender: r.sender,
-                                text: r.content || '',
-                                time: r.created_at ? r.created_at.substring(11, 16) : ''
-                            });
-                        }
-                        localMessages[activeChatId] = mapped;
-                        renderMessages();
-                    }
-                });
-            }
-
-            apiRequest('GET', SUPABASE_URL + '/rest/v1/nefa_clients?order=created_at.desc', {
-                'apikey': SUPABASE_KEY,
-                'Authorization': 'Bearer ' + SUPABASE_KEY
-            }, null, function(st, rows) {
-                if (st === 200 && rows && rows.length > 0) {
-                    clientsList = rows;
-                    if (currentMode === 'clients') renderSidebar();
-                }
-            });
-        }
-
-        function pollWhatsAppMessages() {
-            apiRequest('GET', BRIDGE_URL + '/messages?session=' + encodeURIComponent(getSessionSlug()), {}, null, function(st, data) {
-                if (st === 200 && data && data.messages && data.messages.length > 0) {
-                    for (var i = 0; i < data.messages.length; i++) {
-                        var msg = data.messages[i];
-                        var phone = msg.from.split('@')[0];
-                        var chatId = 'wa-' + phone;
-                        var found = false;
-                        for (var j = 0; j < waContacts.length; j++) {
-                            if (waContacts[j].id === chatId) found = true;
-                        }
-                        if (!found) {
-                            waContacts.unshift({ id: chatId, name: msg.sender, phone: phone });
-                        }
-                        if (!localMessages[chatId]) localMessages[chatId] = [];
-                        localMessages[chatId].push({ sender: msg.sender, text: msg.text, time: 'WA' });
-                    }
-                    if (currentMode === 'wa') {
-                        renderSidebar();
-                        renderMessages();
-                    }
-                }
-            });
-        }
-
-        function triggerNudgeEffect() {
-            var ws = document.getElementById('workspace');
-            ws.className = 'flex flex-col';
-            setTimeout(function() {
-                ws.className = 'flex flex-col shake-active';
-            }, 20);
-            setTimeout(function() {
-                ws.className = 'flex flex-col';
-            }, 800);
-
-            try {
-                var AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (AudioCtx) {
-                    var ctx = new AudioCtx();
-                    var times = [0, 0.08, 0.16, 0.24, 0.32];
-                    for (var j = 0; j < times.length; j++) {
-                        (function(t, idx) {
-                            var osc = ctx.createOscillator();
-                            var gain = ctx.createGain();
-                            osc.type = 'sawtooth';
-                            osc.frequency.value = (idx % 2 === 0) ? 340 : 460;
-                            gain.gain.value = 0.12;
-                            osc.connect(gain);
-                            gain.connect(ctx.destination);
-                            osc.start(ctx.currentTime + t);
-                            osc.stop(ctx.currentTime + t + 0.06);
-                        })(times[j], j);
-                    }
-                }
-            } catch (e) {}
-        }
-
-        function sendNudge() {
-            triggerNudgeEffect();
-            if (!activeChatId) return;
-            var now = new Date();
-            var timeStr = now.getHours() + ':' + (now.getMinutes() < 10 ? '0' : '') + now.getMinutes();
-            if (!localMessages[activeChatId]) localMessages[activeChatId] = [];
-            localMessages[activeChatId].push({
-                sender: currentUser,
-                text: '⚡ ¡Acaba de enviar un Zumbido!',
-                time: timeStr
-            });
-            renderMessages();
-        }
-
-        function calculateCBM() {
-            var l = parseFloat(document.getElementById('cbm-l').value) || 0;
-            var w = parseFloat(document.getElementById('cbm-w').value) || 0;
-            var h = parseFloat(document.getElementById('cbm-h').value) || 0;
-            var q = parseFloat(document.getElementById('cbm-q').value) || 0;
-            var resEl = document.getElementById('cbm-result');
-            if (l > 0 && w > 0 && h > 0 && q > 0) {
-                var total = ((l * w * h * q) / 1000000).toFixed(3);
-                resEl.innerHTML = 'Cubicaje Total: ' + total + ' m³';
-            } else {
-                resEl.innerHTML = 'Completa largo, ancho, alto y cantidad.';
-            }
-        }
-
-        function openCallRoom(mode) {
-            var safeId = String(activeChatId || 'general').replace(/[^a-zA-Z0-9]/g, '_');
-            var roomName = 'NEFA_Software_Room_' + safeId;
-            var isVoiceOnly = (mode === 'voice') ? 'true' : 'false';
-            var url = 'https://meet.jit.si/' + roomName +
-                '#userInfo.displayName="' + encodeURIComponent(currentUser || 'NEFA') + '"' +
-                '&config.prejoinPageEnabled=false&config.startWithVideoMuted=' + isVoiceOnly +
-                '&config.disableDeepLinking=true';
-
-            document.getElementById('call-title').innerHTML = '● Sala NEFA en vivo (' + (mode === 'video' ? 'Video' : 'Voz') + ')';
-            document.getElementById('call-ext-link').href = url;
-            document.getElementById('call-iframe-box').innerHTML = '<iframe src="' + url + '" style="width:100%; height:100%; border:0;" allow="camera; microphone; fullscreen; autoplay"></iframe>';
-            document.getElementById('call-modal').style.display = '-webkit-flex';
-            document.getElementById('call-modal').style.display = 'flex';
-        }
-
-        function closeCallRoom() {
-            document.getElementById('call-iframe-box').innerHTML = '';
-            document.getElementById('call-modal').style.display = 'none';
-        }
-
-        var msgInp = document.getElementById('msg-input');
-        msgInp.onkeydown = function(e) {
-            var code = e.keyCode || e.which;
-            if (code === 13) {
-                if (e.preventDefault) e.preventDefault();
-                sendMessage();
-            }
-        };
-        msgInp.onblur = function() {
-            window.scrollTo(0, 0);
-        };
-
+// ... existing code ... -->
         try {
             var savedIpadUser = localStorage.getItem('nefa_ipad_user');
             if (savedIpadUser) {
                 document.getElementById('user-name-input').value = savedIpadUser;
             }
         } catch (e) {}
+
+        function showInstallGuide() {
+            document.getElementById('install-modal').style.display = 'block';
+        }
+
+        // Generar icono PNG compatible con Safari iOS 9 para pantalla de inicio
+        (function generateAppleTouchIcon() {
+            try {
+                var c = document.createElement('canvas');
+                c.width = 180;
+                c.height = 180;
+                var ctx = c.getContext('2d');
+                ctx.fillStyle = '#060b14';
+                ctx.fillRect(0, 0, 180, 180);
+                ctx.save();
+                ctx.translate(90, 90);
+                ctx.rotate(45 * Math.PI / 180);
+                ctx.strokeStyle = '#06b6d4';
+                ctx.lineWidth = 18;
+                ctx.strokeRect(-42, -42, 84, 84);
+                ctx.restore();
+                var link = document.getElementById('ipad-apple-icon');
+                if (link) link.href = c.toDataURL('image/png');
+            } catch (e) {}
+        })();
     </script>
 </body>
 </html>
