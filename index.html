@@ -1135,6 +1135,14 @@
         function openImageModal(url, title) {
             const modal = document.getElementById('custom-modal');
             document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-body').innerHTML = `
+                <div class="rounded-xl overflow-hidden border border-slate-700 bg-slate-950">
+                    <img src="${url}" alt="${title}" class="w-full h-auto max-h-[70vh] object-contain mx-auto">
+                </div>
+            `;
+            modal.classList.remove('hidden');
+        }
+
         // 9. CONEXIÓN REAL CON PUENTE WHATSAPP (MULTISESIÓN POR USUARIO)
         let waPollInterval = null;
 
@@ -1245,23 +1253,22 @@
                             if (!contact) {
                                 contact = { id: chatId, name: msg.sender, phone: phone, unread: 1 };
                                 AppState.whatsappContacts.unshift(contact);
-                // Si estamos en un chat de WhatsApp, enviarlo REALMENTE por el puente Node.js con la sesión del usuario
-                if (AppState.activeChatId.startsWith('wa-')) {
-                    const phone = AppState.activeChatId.replace('wa-', '');
-                    const messageToSend = newMsg.attachment?.url
-                        ? `${text} ${newMsg.attachment.url}`.trim()
-                        : text;
+                                localStorage.setItem('nefa_wa_contacts', JSON.stringify(AppState.whatsappContacts));
+                                AppState.messages[chatId] = [];
+                            } else {
+                                contact.unread = (contact.unread || 0) + 1;
+                            }
 
-                    try {
-                        const res = await fetch(`${AppState.bridgeUrl}/send`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                to: phone,
-                                text: messageToSend,
-                                session: getUserSessionSlug()
-                            })
-                        });
+                            const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            AppState.messages[chatId].push({
+                                id: msg.id,
+                                sender: msg.sender,
+                                role: 'WhatsApp Real',
+                                time,
+                                text: msg.text,
+                                isMe: false,
+                                avatarText: msg.sender.substring(0, 2).toUpperCase()
+                            });
 
                             renderSidebar();
                             if (AppState.activeChatId === chatId) renderMessages();
