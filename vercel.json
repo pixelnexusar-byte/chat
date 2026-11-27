@@ -4,6 +4,18 @@
 "outputDirectory": ".",
 "rewrites": [
 {
+"source": "/Ipad",
+"destination": "/Ipad/index.html"
+},
+{
+"source": "/Ipad/:path*",
+"destination": "/Ipad/:path*"
+},
+{
+"source": "/ipad",
+"destination": "/Ipad/index.html"
+},
+{
 "source": "/(.*)",
 "destination": "/index.html"
 }
