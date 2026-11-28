@@ -636,7 +636,7 @@
                 status: 'online',
                 sessionKey: 'default'
             },
-            appMode: 'team', // 'team' | 'wa'
+            appMode: 'team',
             activeChatId: 'chan-general',
             clientFilter: 'pendiente',
             bridgeUrl: localStorage.getItem('nefa_wa_bridge_url') || 'https://nefa-whatsapp-bridge.onrender.com',
@@ -758,7 +758,7 @@
             }, 5000);
         }
 
-        // 5. CAMBIO DE APARTADO (TRABAJO EQUIPO VS WHATSAPP REAL)
+        // 5. CAMBIO DE APARTADO
         function switchAppMode(mode) {
             AppState.appMode = mode;
             const teamBtn = document.getElementById('mode-team-btn');
@@ -801,13 +801,11 @@
         async function loadInitialSupabaseData() {
             if (!supabaseClient) return;
             try {
-                // Cargar canales
                 const { data: channelsData } = await supabaseClient.from('nefa_channels').select('*').order('created_at', { ascending: true });
                 if (channelsData && channelsData.length > 0) {
                     AppState.channels = channelsData.map(c => ({ id: c.id, name: c.name, desc: c.description || '', unread: 0 }));
                 }
 
-                // Cargar mensajes recientes
                 const { data: msgsData } = await supabaseClient.from('nefa_messages').select('*').order('created_at', { ascending: true }).limit(200);
                 if (msgsData) {
                     msgsData.forEach(row => {
@@ -827,7 +825,6 @@
                             } : null
                         });
 
-                        // Si es un chat de WhatsApp guardado, asegurar que aparezca en la lista de contactos WA
                         if (row.chat_id.startsWith('wa-') && !AppState.whatsappContacts.find(c => c.id === row.chat_id)) {
                             const phone = row.chat_id.replace('wa-', '');
                             AppState.whatsappContacts.push({
@@ -840,7 +837,6 @@
                             });
                         }
 
-                        // Agregar archivos a la galería del Drive
                         if (row.attachment_url) {
                             const isImg = /\.(jpg|jpeg|png|gif|webp)$/i.test(row.attachment_name || '');
                             AppState.sharedFiles.unshift({
@@ -855,13 +851,11 @@
                     });
                 }
 
-                // Cargar tareas
                 const { data: tasksData } = await supabaseClient.from('nefa_tasks').select('*').order('created_at', { ascending: false });
                 if (tasksData) {
                     AppState.tasks = tasksData.map(t => ({ id: t.id, text: t.title, done: t.is_done }));
                 }
 
-                // Cargar clientes / fichas
                 const { data: clientsData } = await supabaseClient.from('nefa_clients').select('*').order('created_at', { ascending: false });
                 if (clientsData && clientsData.length > 0) {
                     AppState.clients = clientsData;
@@ -882,7 +876,7 @@
                 .channel('nefa-live-channel')
                 .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'nefa_messages' }, payload => {
                     const row = payload.new;
-                    if (row.sender === AppState.currentUser.name) return; // Ya renderizado localmente
+                    if (row.sender === AppState.currentUser.name) return;
 
                     if (!AppState.messages[row.chat_id]) AppState.messages[row.chat_id] = [];
                     const time = new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -902,18 +896,51 @@
 
                     if (AppState.activeChatId === row.chat_id) {
                         renderMessages();
+                    } else if (row.chat_id.startsWith('client-')) {
+                        const cId = row.chat_id.replace('client-', '');
+                        const cli = AppState.clients.find(c => String(c.id) === String(cId));
+                        if (cli) {
+                            cli.last_note = row.content;
+                            renderClientsCards();
+                        }
+                        const commentsListEl = document.getElementById('client-comments-list');
+                        if (commentsListEl && commentsListEl.dataset.clientId === String(cId)) {
+                            const notes = AppState.messages[row.chat_id] || [];
+                            commentsListEl.innerHTML = notes.map(n => `
+                                <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
+                                    <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                                        <span class="font-bold text-sky-300">${n.sender}</span>
+                                        <span class="font-mono">${n.time || ''}</span>
+                                    </div>
+                                    <p class="text-slate-200 leading-snug">${n.text}</p>
+                                </div>
+                            `).join('');
+                            commentsListEl.scrollTop = commentsListEl.scrollHeight;
+                        }
                     } else {
                         const ch = AppState.channels.find(c => c.id === row.chat_id);
-                        if (ch) ch.unread = (ch.unread || 0) + 1;
-                        renderSidebar();
-                        showMsnPopup({
-                            title: row.sender,
-                            subtitle: `Mensaje en ${row.chat_id}`,
-                            message: row.content || 'Envió un archivo adjunto',
-                            avatarText: row.sender.substring(0, 2).toUpperCase(),
-                            chatId: row.chat_id,
-                            mode: row.chat_id.startsWith('wa-') ? 'wa' : 'team'
-                        });
+                        if (ch) {
+                            ch.unread = (ch.unread || 0) + 1;
+                            renderSidebar();
+                            showMsnPopup({
+                                title: row.sender,
+                                subtitle: `Mensaje en #${ch.name}`,
+                                message: row.content || 'Envió un archivo adjunto',
+                                avatarText: row.sender.substring(0, 2).toUpperCase(),
+                                chatId: row.chat_id,
+                                mode: 'team'
+                            });
+                        } else if (row.chat_id.startsWith('wa-')) {
+                            renderSidebar();
+                            showMsnPopup({
+                                title: row.sender,
+                                subtitle: `Mensaje en ${row.chat_id}`,
+                                message: row.content || 'Envió un archivo adjunto',
+                                avatarText: row.sender.substring(0, 2).toUpperCase(),
+                                chatId: row.chat_id,
+                                mode: 'wa'
+                            });
+                        }
                     }
                 })
                 .subscribe();
@@ -1038,750 +1065,68 @@
                     <p class="text-[11px] text-sky-300 truncate flex items-center gap-1">
                         <span>📁</span> <span class="truncate">${c.product}</span>
                     </p>
+                    ${c.last_note ? `<p class="text-[10px] text-slate-400 truncate italic">💬 ${c.last_note}</p>` : ''}
                 </div>
             `).join('');
             lucide.createIcons();
-        }
-
-        function renderMessages() {
-            const container = document.getElementById('chat-messages-container');
-            if (!AppState.activeChatId) {
-                container.innerHTML = `
-                    <div class="h-full flex flex-col items-center justify-center text-center text-slate-400 p-6 space-y-2">
-                        <i data-lucide="smartphone" class="w-10 h-10 text-emerald-400/50"></i>
-                        <p class="text-sm font-semibold text-white">Apartado WhatsApp Real</p>
-                        <p class="text-xs max-w-sm text-slate-400">Haz clic en <strong>"Nuevo Chat por Número"</strong> en el menú izquierdo para enviar un WhatsApp real o aguarda a que entren mensajes.</p>
-                    </div>
-                `;
-                lucide.createIcons();
-                return;
-            }
-
-            const msgs = AppState.messages[AppState.activeChatId] || [];
-            if (msgs.length === 0) {
-                container.innerHTML = `
-                    <div class="h-full flex flex-col items-center justify-center text-center text-slate-500 p-6">
-                        <i data-lucide="messages-square" class="w-10 h-10 text-sky-500/40 mb-2"></i>
-                        <p class="text-sm font-medium text-slate-300">Conversación vacía</p>
-                        <p class="text-xs mt-1">Escribe el primer mensaje abajo.</p>
-                    </div>
-                `;
-                lucide.createIcons();
-                return;
-            }
-
-            container.innerHTML = msgs.map(m => {
-                if (m.isNudge) {
-                    return `
-                        <div class="flex justify-center my-2">
-                            <div class="px-4 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-mono flex items-center gap-2">
-                                <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
-                                <span><strong>${m.sender}</strong> envió un Zumbido (${m.time})</span>
-                            </div>
-                        </div>
-                    `;
-                }
-
-                let attachmentHtml = '';
-                if (m.attachment) {
-                    if (m.attachment.type === 'image' && m.attachment.url) {
-                        attachmentHtml = `
-                            <div class="mt-2 rounded-xl overflow-hidden border border-slate-700/80 max-w-xs cursor-pointer" onclick="openImageModal('${m.attachment.url}', '${m.attachment.name}')">
-                                <img src="${m.attachment.url}" alt="${m.attachment.name}" class="w-full h-auto max-h-48 object-cover">
-                            </div>
-                        `;
-                    } else if (m.attachment.url) {
-                        attachmentHtml = `
-                            <a href="${m.attachment.url}" target="_blank" class="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/70 border border-sky-500/30 max-w-xs hover:border-sky-400">
-                                <i data-lucide="file-text" class="w-5 h-5 text-sky-400 shrink-0"></i>
-                                <span class="text-xs font-semibold text-slate-200 truncate">${m.attachment.name}</span>
-                            </a>
-                        `;
-                    }
-                }
-
-                return `
-                    <div class="flex items-start gap-3 ${m.isMe ? 'flex-row-reverse' : ''}">
-                        <div class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center shrink-0">
-                            ${(m.sender || 'U').substring(0, 2).toUpperCase()}
-                        </div>
-                        <div class="max-w-[78%] ${m.isMe ? 'items-end' : 'items-start'} flex flex-col">
-                            <div class="flex items-center gap-2 mb-1 text-[11px] ${m.isMe ? 'flex-row-reverse' : ''}">
-                                <span class="font-bold text-slate-200">${m.sender}</span>
-                                <span class="text-slate-500 font-mono text-[10px]">${m.time}</span>
-                            </div>
-                            <div class="px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed ${m.isMe ? 'bg-gradient-to-br from-sky-500/25 to-emerald-500/20 border border-sky-400/40 text-white rounded-tr-sm' : 'bg-slate-900/90 border border-slate-800 text-slate-200 rounded-tl-sm'}">
-                                ${m.text ? `<p>${m.text}</p>` : ''}
-                                ${attachmentHtml}
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-
-            container.scrollTop = container.scrollHeight;
-            lucide.createIcons();
-        }
-
-        function renderWorkspaceFiles() {
-            const images = AppState.sharedFiles.filter(f => f.type === 'image');
-            const docs = AppState.sharedFiles.filter(f => f.type !== 'image');
-
-            document.getElementById('images-count').textContent = images.length;
-            document.getElementById('docs-count').textContent = docs.length;
-
-            document.getElementById('shared-images-grid').innerHTML = images.map(img => `
-                <div onclick="openImageModal('${img.url}', '${img.name}')" class="group relative rounded-xl overflow-hidden border border-slate-800 hover:border-sky-400/50 bg-slate-900 aspect-video cursor-pointer transition">
-                    <img src="${img.url}" alt="${img.name}" class="w-full h-full object-cover">
-                </div>
-            `).join('');
-
-            document.getElementById('shared-docs-list').innerHTML = docs.map(doc => `
-                <div class="flex items-center justify-between p-2 rounded-xl bg-slate-900/80 border border-slate-800">
-                    <span class="text-xs text-slate-200 truncate">${doc.name}</span>
-                    ${doc.url ? `<a href="${doc.url}" target="_blank" class="text-sky-400 hover:text-sky-300 p-1"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
-                </div>
-            `).join('');
-            lucide.createIcons();
-        }
-
-        async function toggleTask(taskId) {
-            const task = AppState.tasks.find(t => t.id === taskId);
-            if (task) {
-                task.done = !task.done;
-                renderTasks();
-                if (supabaseClient) {
-                    await supabaseClient.from('nefa_tasks').update({ is_done: task.done }).eq('id', taskId);
-                }
-            }
-        }
-
-        function renderTasks() {
-            const list = document.getElementById('tasks-list');
-            list.innerHTML = AppState.tasks.map(t => `
-                <div onclick="toggleTask('${t.id}')" class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-sky-400/40 cursor-pointer transition">
-                    <input type="checkbox" ${t.done ? 'checked' : ''} class="mt-0.5 rounded border-slate-600 text-emerald-400 cursor-pointer">
-                    <span class="text-xs ${t.done ? 'line-through text-slate-500' : 'text-slate-200'}">${t.text}</span>
-                </div>
-            `).join('');
-        }
-
-        // 8. SUBIDA DE ARCHIVOS
-        async function handleFileSelection(file) {
-            if (!file) return;
-            const isImage = file.type.startsWith('image/');
-            const sizeKB = (file.size / 1024).toFixed(1) + ' KB';
-
-            document.getElementById('attachment-preview-bar').classList.remove('hidden');
-            document.getElementById('attachment-preview-name').textContent = `Subiendo ${file.name} a Supabase...`;
-
-            const cloudUrl = await uploadToSupabaseStorage(file);
-
-            if (isImage && !cloudUrl) {
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                    AppState.pendingAttachment = { type: 'image', name: file.name, size: sizeKB, url: e.target.result };
-                    document.getElementById('attachment-preview-name').textContent = file.name;
-                    document.getElementById('attachment-preview-size').textContent = `(${sizeKB})`;
-                };
-                reader.readAsDataURL(file);
-            } else {
-                AppState.pendingAttachment = { type: isImage ? 'image' : 'doc', name: file.name, size: sizeKB, url: cloudUrl };
-                document.getElementById('attachment-preview-name').textContent = file.name;
-                document.getElementById('attachment-preview-size').textContent = `(${sizeKB})`;
-            }
-        }
-
-        function clearAttachmentPreview() {
-            AppState.pendingAttachment = null;
-            document.getElementById('attachment-preview-bar').classList.add('hidden');
-            document.getElementById('file-upload-input').value = '';
-        }
-
-        // 9. INICIAR SESIÓN Y SINCRONIZACIÓN REAL CON PUENTE WHATSAPP
-        function enterWorkspace(userName, userRole, userStatus) {
-            const cleanSession = userName.trim().toLowerCase().replace(/[^a-z0-9]/g, '_') || 'default';
-            AppState.currentUser = { name: userName, role: userRole, status: userStatus, sessionKey: cleanSession };
-            document.getElementById('header-user-name').textContent = userName;
-            document.getElementById('header-user-role').textContent = userRole;
-            document.getElementById('my-avatar-box').textContent = userName.substring(0, 2).toUpperCase();
-            document.getElementById('msn-status-selector').value = userStatus;
-
-            const loginScreen = document.getElementById('login-screen');
-            const workspace = document.getElementById('main-workspace');
-            loginScreen.style.opacity = '0';
-            setTimeout(() => {
-                loginScreen.classList.add('hidden');
-                workspace.classList.remove('hidden');
-                loadInitialSupabaseData();
-                subscribeSupabaseRealtime();
-                startRealWhatsAppSync(AppState.bridgeUrl);
-            }, 300);
-        }
-
-        let waSyncInterval = null;
-        function startRealWhatsAppSync(bridgeUrl) {
-            if (waSyncInterval) clearInterval(waSyncInterval);
-            AppState.bridgeUrl = bridgeUrl;
-            localStorage.setItem('nefa_wa_bridge_url', bridgeUrl);
-
-            waSyncInterval = setInterval(async () => {
-                try {
-                    const res = await fetch(`${bridgeUrl}/messages?session=${encodeURIComponent(AppState.currentUser.sessionKey)}`);
-                    const data = await res.json();
-
-                    AppState.waConnected = data.status === 'connected';
-                    const dot = document.getElementById('wa-connection-dot');
-                    const bannerStatus = document.getElementById('wa-banner-status');
-                    if (AppState.waConnected) {
-                        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-                        bannerStatus.textContent = 'CONECTADO';
-                        bannerStatus.className = 'font-mono text-[10px] font-bold text-emerald-400';
-                    } else {
-                        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
-                        bannerStatus.textContent = 'DESCONECTADO';
-                        bannerStatus.className = 'font-mono text-[10px] font-bold text-rose-400';
-                    }
-
-                    if (data.messages && data.messages.length > 0) {
-                        data.messages.forEach(msg => {
-                            const phone = msg.from.split('@')[0];
-                            const chatId = 'wa-' + phone;
-                            let contact = AppState.whatsappContacts.find(c => c.id === chatId);
-                            if (!contact) {
-                                contact = {
-                                    id: chatId,
-                                    name: `${msg.sender} (WA)`,
-                                    phone: phone,
-                                    status: 'online',
-                                    unread: 1
-                                };
-                                AppState.whatsappContacts.unshift(contact);
-                                AppState.messages[chatId] = [];
-                            } else {
-                                contact.unread = (contact.unread || 0) + 1;
-                            }
-
-                            const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                            const incomingObj = {
-                                id: msg.id,
-                                sender: msg.sender,
-                                role: 'WhatsApp Real',
-                                time,
-                                text: msg.text,
-                                isMe: false
-                            };
-                            AppState.messages[chatId].push(incomingObj);
-                            persistMessageToSupabase(chatId, incomingObj);
-
-                            renderSidebar();
-                            if (AppState.activeChatId === chatId) renderMessages();
-
-                            showMsnPopup({
-                                title: msg.sender,
-                                subtitle: 'Nuevo WhatsApp Real',
-                                message: msg.text,
-                                avatarText: 'WA',
-                                chatId,
-                                mode: 'wa'
-                            });
-                        });
-                    }
-                } catch (e) {
-                    AppState.waConnected = false;
-                }
-            }, 3000);
-        }
-
-        // 10. EVENTOS DEL DOM
-        document.addEventListener('DOMContentLoaded', () => {
-            // Login Normal con Usuario a elección
-            document.getElementById('normal-login-form').addEventListener('submit', (e) => {
-                e.preventDefault();
-                const name = document.getElementById('login-username').value.trim();
-                const role = document.getElementById('login-role').value;
-                const status = document.getElementById('login-status').value;
-                if (!name) return;
-                enterWorkspace(name, role, status);
-            });
-
-            // Conectar QR Real WhatsApp (Sesión individual por usuario)
-            document.getElementById('connect-real-bridge-btn').addEventListener('click', async () => {
-                const nameInput = document.getElementById('login-username').value.trim();
-                if (!nameInput) {
-                    alert('Por favor escribe tu Nombre o Alias en la columna izquierda antes de generar tu QR personal.');
-                    document.getElementById('login-username').focus();
-                    return;
-                }
-                const sessionKey = nameInput.toLowerCase().replace(/[^a-z0-9]/g, '_');
-                const bridgeUrl = document.getElementById('wa-bridge-url').value.trim().replace(/\/$/, '');
-                if (!bridgeUrl) return;
-
-                try {
-                    document.getElementById('qr-token-label').textContent = 'DESPERTANDO SERVIDOR (PUEDE TARDAR 25s)...';
-                    document.getElementById('qr-status-pill').textContent = 'CONECTANDO';
-                    const res = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionKey)}`);
-                    const data = await res.json();
-
-                    if (data.status === 'connected') {
-                        enterWorkspace(nameInput, document.getElementById('login-role').value, 'online');
-                        switchAppMode('wa');
-                        return;
-                    }
-                    if (data && data.qr) {
-                        const qrContainer = document.getElementById('qr-container');
-                        qrContainer.innerHTML = '';
-                        new QRCode(qrContainer, { text: data.qr, width: 140, height: 140 });
-                        document.getElementById('qr-token-label').textContent = `QR LISTO PARA ${nameInput.toUpperCase()} • ESCANEA`;
-                        document.getElementById('qr-status-pill').textContent = 'QR ACTIVO';
-
-                        const pollQr = setInterval(async () => {
-                            try {
-                                const check = await fetch(`${bridgeUrl}/qr?session=${encodeURIComponent(sessionKey)}`);
-                                const checkData = await check.json();
-                                if (checkData.status === 'connected') {
-                                    clearInterval(pollQr);
-                                    enterWorkspace(nameInput, document.getElementById('login-role').value, 'online');
-                                    switchAppMode('wa');
-                                }
-                            } catch (e) {}
-                        }, 2500);
-                    } else {
-                        document.getElementById('qr-token-label').textContent = 'INICIANDO SESIÓN, REINTENTANDO...';
-                        setTimeout(() => document.getElementById('connect-real-bridge-btn').click(), 3000);
-                    }
-                } catch (err) {
-                    document.getElementById('qr-token-label').textContent = 'SERVIDOR INICIANDO... REINTENTA EN 10s';
-                    document.getElementById('qr-status-pill').textContent = 'ESPERANDO';
-                }
-            });
-
-            // Selector de Apartados (Trabajo Equipo vs WhatsApp)
-            document.getElementById('mode-team-btn').addEventListener('click', () => switchAppMode('team'));
-            document.getElementById('mode-wa-btn').addEventListener('click', () => switchAppMode('wa'));
-
-            // Volver a pantalla de login / QR
-            document.getElementById('logout-btn').addEventListener('click', () => {
-                document.getElementById('main-workspace').classList.add('hidden');
-                const ls = document.getElementById('login-screen');
-                ls.classList.remove('hidden');
-                setTimeout(() => ls.style.opacity = '1', 50);
-            });
-            document.getElementById('open-qr-from-sidebar-btn').addEventListener('click', () => {
-                document.getElementById('logout-btn').click();
-            });
-
-            // Nuevo Chat Real por Número de WhatsApp
-            document.getElementById('new-wa-chat-btn').addEventListener('click', () => {
-                const modal = document.getElementById('custom-modal');
-                document.getElementById('modal-title').textContent = 'Nuevo Chat Real de WhatsApp';
-                document.getElementById('modal-body').innerHTML = `
-                    <form id="start-wa-chat-form" class="space-y-3">
-                        <div>
-                            <label class="block text-xs text-slate-400 mb-1">Nombre del contacto</label>
-                            <input type="text" id="wa-new-name" placeholder="Ej. Cliente Carlos" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
-                        </div>
-                        <div>
-                            <label class="block text-xs text-slate-400 mb-1">Número con código de país (sin +)</label>
-                            <input type="text" id="wa-new-phone" placeholder="Ej. 5493511234567" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono">
-                        </div>
-                        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm cursor-pointer">
-                            Abrir Chat WhatsApp
-                        </button>
-                    </form>
-                `;
-                modal.classList.remove('hidden');
-
-                document.getElementById('start-wa-chat-form').addEventListener('submit', (e) => {
-                    e.preventDefault();
-                    const name = document.getElementById('wa-new-name').value.trim();
-                    const phone = document.getElementById('wa-new-phone').value.replace(/\D/g, '');
-                    if (!phone) return;
-                    const chatId = 'wa-' + phone;
-                    if (!AppState.whatsappContacts.find(c => c.id === chatId)) {
-                        AppState.whatsappContacts.unshift({ id: chatId, name: `${name} (WA)`, phone, status: 'online', unread: 0 });
-                        AppState.messages[chatId] = [];
-                    }
-                    modal.classList.add('hidden');
-                    selectChat(chatId);
-                });
-            });
-
-            // Envío de mensajes reales (a Supabase en Trabajo Equipo, o al celular real en WhatsApp)
-            document.getElementById('chat-form').addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const input = document.getElementById('message-input');
-                const text = input.value.trim();
-                if ((!text && !AppState.pendingAttachment) || !AppState.activeChatId) return;
-
-                const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                if (!AppState.messages[AppState.activeChatId]) AppState.messages[AppState.activeChatId] = [];
-
-                const newMsg = {
-                    id: Date.now(),
-                    sender: AppState.currentUser.name,
-                    role: AppState.currentUser.role,
-                    time: now,
-                    text: text,
-                    isMe: true,
-                    attachment: AppState.pendingAttachment ? { ...AppState.pendingAttachment } : null
-                };
-
-                AppState.messages[AppState.activeChatId].push(newMsg);
-                persistMessageToSupabase(AppState.activeChatId, newMsg);
-
-                if (AppState.pendingAttachment) {
-                    AppState.sharedFiles.unshift({ id: 'f-' + Date.now(), ...AppState.pendingAttachment, uploader: AppState.currentUser.name });
-                    renderWorkspaceFiles();
-                }
-
-                // SI ESTAMOS EN UN CHAT DE WHATSAPP -> ENVIAR AL CELULAR REAL VÍA SERVER.JS
-                if (AppState.activeChatId.startsWith('wa-')) {
-                    const phone = AppState.activeChatId.replace('wa-', '');
-                    const payloadText = AppState.pendingAttachment?.url ? `${text} ${AppState.pendingAttachment.url}`.trim() : text;
-                    try {
-                        const waRes = await fetch(`${AppState.bridgeUrl}/send`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ to: phone, text: payloadText, session: AppState.currentUser.sessionKey })
-                        });
-                        if (!waRes.ok) {
-                            showMsnPopup({
-                                title: 'WhatsApp No Conectado',
-                                subtitle: 'Mensaje guardado solo localmente',
-                                message: 'Vincula tu código QR para que los mensajes salgan al teléfono real.',
-                                statusColor: 'bg-rose-500',
-                                avatarText: 'WA'
-                            });
-                        }
-                    } catch (err) {
-                        showMsnPopup({
-                            title: 'Servidor Puente Apagado',
-                            subtitle: AppState.bridgeUrl,
-                            message: 'Ejecuta "npm start" en tu consola para enviar mensajes reales.',
-                            statusColor: 'bg-rose-500',
-                            avatarText: 'ERR'
-                        });
-                    }
-                }
-
-                input.value = '';
-                clearAttachmentPreview();
-                SoundEngine.playSend();
-                renderMessages();
-            });
-
-            // Zumbido MSN
-            document.getElementById('nudge-btn').addEventListener('click', () => {
-                if (!AppState.activeChatId) return;
-                const workspace = document.getElementById('main-workspace');
-                workspace.classList.remove('animate-nudge');
-                void workspace.offsetWidth;
-                workspace.classList.add('animate-nudge');
-                SoundEngine.playNudge();
-
-                const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                if (!AppState.messages[AppState.activeChatId]) AppState.messages[AppState.activeChatId] = [];
-                AppState.messages[AppState.activeChatId].push({ id: Date.now(), sender: AppState.currentUser.name, time: now, isNudge: true });
-                renderMessages();
-            });
-
-            // Archivos & Drag and Drop
-            const fileInput = document.getElementById('file-upload-input');
-            document.getElementById('trigger-file-btn').addEventListener('click', () => fileInput.click());
-            document.getElementById('quick-upload-header-btn').addEventListener('click', () => fileInput.click());
-            document.getElementById('drop-zone').addEventListener('click', () => fileInput.click());
-            document.getElementById('remove-attachment-btn').addEventListener('click', clearAttachmentPreview);
-            fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFileSelection(e.target.files[0]); });
-
-            // Emoticonos
-            document.querySelectorAll('.msn-emoji-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const input = document.getElementById('message-input');
-                    input.value += btn.dataset.emoji + ' ';
-                    input.focus();
-                });
-            });
-
-            // Buscador
-            document.getElementById('contact-search').addEventListener('input', (e) => renderSidebar(e.target.value));
-
-            // Filtros de Estado de Clientes (Pendientes / En Curso / Finalizados)
-            document.querySelectorAll('.client-filter-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    AppState.clientFilter = btn.dataset.clientFilter;
-                    document.querySelectorAll('.client-filter-btn').forEach(b => {
-                        b.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer';
-                    });
-                    if (AppState.clientFilter === 'pendiente') {
-                        btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 cursor-pointer';
-                    } else if (AppState.clientFilter === 'en_curso') {
-                        btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer';
-                    } else {
-                        btn.className = 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 cursor-pointer';
-                    }
-                    renderClientsCards(document.getElementById('contact-search').value);
-                });
-            });
-
-            // Modal Nueva Ficha de Cliente
-            document.getElementById('add-client-btn').addEventListener('click', () => openClientFormModal(null));
-
-            // Pestañas Drive / Tareas
-            const tabFilesBtn = document.getElementById('tab-files-btn');
-            const tabTasksBtn = document.getElementById('tab-tasks-btn');
-            tabFilesBtn.addEventListener('click', () => {
-                tabFilesBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                tabTasksBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                document.getElementById('panel-files-content').classList.remove('hidden');
-                document.getElementById('panel-tasks-content').classList.add('hidden');
-            });
-            tabTasksBtn.addEventListener('click', () => {
-                tabTasksBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                tabFilesBtn.className = 'py-1.5 px-3 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
-                document.getElementById('panel-tasks-content').classList.remove('hidden');
-                document.getElementById('panel-files-content').classList.add('hidden');
-            });
-
-            // Nueva Tarea
-            document.getElementById('add-task-form').addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const input = document.getElementById('new-task-input');
-                const title = input.value.trim();
-                if (!title) return;
-                input.value = '';
-                const tempId = 't-' + Date.now();
-                AppState.tasks.unshift({ id: tempId, text: title, done: false });
-                renderTasks();
-                if (supabaseClient) {
-                    const { data } = await supabaseClient.from('nefa_tasks').insert([{ chat_id: AppState.activeChatId, title, is_done: false }]).select();
-                    if (data && data[0]) AppState.tasks[0].id = data[0].id;
-                }
-            });
-
-            // Nuevo Canal
-            document.getElementById('add-channel-btn').addEventListener('click', () => {
-                const modal = document.getElementById('custom-modal');
-                document.getElementById('modal-title').textContent = 'Crear Canal de Equipo';
-                document.getElementById('modal-body').innerHTML = `
-                    <form id="create-channel-form" class="space-y-3">
-                        <input type="text" id="new-channel-name" placeholder="ej. ventas-2026" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
-                        <input type="text" id="new-channel-desc" placeholder="Descripción del canal" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
-                        <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-sm cursor-pointer">Crear Canal</button>
-                    </form>
-                `;
-                modal.classList.remove('hidden');
-                document.getElementById('create-channel-form').addEventListener('submit', async (e) => {
-                    e.preventDefault();
-                    const rawName = document.getElementById('new-channel-name').value.trim().toLowerCase().replace(/\s+/g, '-');
-                    const desc = document.getElementById('new-channel-desc').value.trim() || 'Canal interno';
-                    const newId = 'chan-' + Date.now();
-                    AppState.channels.push({ id: newId, name: rawName, desc, unread: 0 });
-                    AppState.messages[newId] = [];
-                    modal.classList.add('hidden');
-                    selectChat(newId);
-                    if (supabaseClient) {
-                        await supabaseClient.from('nefa_channels').insert([{ id: newId, name: rawName, description: desc }]);
-                    }
-                });
-            });
-
-            document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('custom-modal').classList.add('hidden'));
-            document.getElementById('mobile-menu-btn').addEventListener('click', () => document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]'));
-            document.getElementById('toggle-right-panel-btn').addEventListener('click', () => document.getElementById('right-workspace-panel').classList.toggle('translate-x-[120%]'));
-        });
-
-        function openImageModal(url, title) {
-            const modal = document.getElementById('custom-modal');
-            document.getElementById('modal-title').textContent = title;
-            document.getElementById('modal-body').innerHTML = `<img src="${url}" alt="${title}" class="w-full h-auto max-h-[70vh] object-contain mx-auto rounded-xl">`;
-            modal.classList.remove('hidden');
-        }
-
-        // 11. CREAR, EDITAR Y ELIMINAR FICHA DE CLIENTE
-        function openClientFormModal(clientId = null) {
-            const existing = clientId ? AppState.clients.find(item => item.id === clientId) : null;
-            const modal = document.getElementById('custom-modal');
-            document.getElementById('modal-title').textContent = existing ? `Editar Ficha: ${existing.name}` : 'Nueva Ficha de Cliente / Operación';
-            document.getElementById('modal-body').innerHTML = `
-                <form id="client-crud-form" class="space-y-2.5 text-xs">
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-slate-400 mb-1">Nombre Cliente</label>
-                            <input type="text" id="cli-name" required value="${existing ? existing.name : ''}" placeholder="Ej. Jose Vitor" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Teléfono</label>
-                            <input type="text" id="cli-phone" value="${existing ? (existing.phone || '') : ''}" placeholder="+549351..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono">
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-slate-400 mb-1">Producto</label>
-                            <input type="text" id="cli-product" required value="${existing ? existing.product : ''}" placeholder="Maquinas electricas..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Estado</label>
-                            <select id="cli-status" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                                <option value="pendiente" ${(existing?.status || AppState.clientFilter) === 'pendiente' ? 'selected' : ''}>🟡 Pendiente</option>
-                                <option value="en_curso" ${(existing?.status || AppState.clientFilter) === 'en_curso' ? 'selected' : ''}>🔵 En Curso</option>
-                                <option value="finalizado" ${(existing?.status || AppState.clientFilter) === 'finalizado' ? 'selected' : ''}>🟢 Finalizado</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2">
-                        <div>
-                            <label class="block text-slate-400 mb-1">Peso</label>
-                            <input type="text" id="cli-weight" value="${existing ? (existing.weight || '-') : ''}" placeholder="16.5 kg" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Volumen</label>
-                            <input type="text" id="cli-volume" value="${existing ? (existing.volume || '-') : ''}" placeholder="-" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Modalidad</label>
-                            <input type="text" id="cli-modality" value="${existing ? (existing.modality || 'all_inclusive') : 'all_inclusive'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2">
-                        <div>
-                            <label class="block text-slate-400 mb-1">FOB (USD)</label>
-                            <input type="number" step="0.01" id="cli-fob" value="${existing ? (existing.fob || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Flete (USD)</label>
-                            <input type="number" step="0.01" id="cli-freight" value="${existing ? (existing.freight || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Seguro (USD)</label>
-                            <input type="number" step="0.01" id="cli-insurance" value="${existing ? (existing.insurance || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-slate-400 mb-1">Derechos DI (USD)</label>
-                            <input type="number" step="0.01" id="cli-duties" value="${existing ? (existing.duties || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Impuestos (USD)</label>
-                            <input type="number" step="0.01" id="cli-taxes" value="${existing ? (existing.taxes || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white">
-                        </div>
-                    </div>
-                    <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 text-slate-950 font-bold text-sm cursor-pointer mt-2">
-                        ${existing ? 'Guardar Cambios' : 'Crear Ficha de Cliente'}
-                    </button>
-                </form>
-            `;
-            modal.classList.remove('hidden');
-
-            document.getElementById('client-crud-form').addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const fob = parseFloat(document.getElementById('cli-fob').value) || 0;
-                const freight = parseFloat(document.getElementById('cli-freight').value) || 0;
-                const insurance = parseFloat(document.getElementById('cli-insurance').value) || 0;
-                const duties = parseFloat(document.getElementById('cli-duties').value) || 0;
-                const taxes = parseFloat(document.getElementById('cli-taxes').value) || 0;
-                const total = fob + freight + insurance + duties + taxes;
-
-                const clientData = {
-                    name: document.getElementById('cli-name').value.trim(),
-                    phone: document.getElementById('cli-phone').value.trim(),
-                    status: document.getElementById('cli-status').value,
-                    product: document.getElementById('cli-product').value.trim(),
-                    weight: document.getElementById('cli-weight').value.trim() || '-',
-                    volume: document.getElementById('cli-volume').value.trim() || '-',
-                    modality: document.getElementById('cli-modality').value.trim() || 'all_inclusive',
-                    fob, freight, insurance, duties, taxes, total
-                };
-
-                modal.classList.add('hidden');
-                AppState.clientFilter = clientData.status;
-
-                // Actualizar botones de filtro visualmente
-                document.querySelectorAll('.client-filter-btn').forEach(b => {
-                    if (b.dataset.clientFilter === clientData.status) {
-                        b.click();
-                    }
-                });
-
-                if (existing) {
-                    Object.assign(existing, clientData);
-                    renderClientsCards();
-                    if (supabaseClient && !existing.id.startsWith('cli-')) {
-                        await supabaseClient.from('nefa_clients').update(clientData).eq('id', existing.id);
-                    }
-                } else {
-                    const newClient = {
-                        id: 'cli-' + Date.now(),
-                        ...clientData,
-                        updated_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                    };
-                    AppState.clients.unshift(newClient);
-                    renderClientsCards();
-
-                    if (supabaseClient) {
-                        const { data } = await supabaseClient.from('nefa_clients').insert([clientData]).select();
-                        if (data && data[0]) newClient.id = data[0].id;
-                    }
-                }
-            });
-        }
-
-        async function deleteClient(clientId) {
-            const c = AppState.clients.find(item => item.id === clientId);
-            if (!c) return;
-            if (!confirm(`¿Seguro que deseas eliminar la ficha de "${c.name}"?`)) return;
-
-            AppState.clients = AppState.clients.filter(item => item.id !== clientId);
-            document.getElementById('custom-modal').classList.add('hidden');
-            renderClientsCards();
-
-            if (supabaseClient && !clientId.startsWith('cli-')) {
-                await supabaseClient.from('nefa_clients').delete().eq('id', clientId);
-            }
         }
 
         function openClientDetailModal(clientId) {
             const c = AppState.clients.find(item => item.id === clientId);
             if (!c) return;
+
             const modal = document.getElementById('custom-modal');
-            document.getElementById('modal-title').textContent = 'Ficha de Operación';
+            document.getElementById('modal-title').textContent = 'Ficha Técnica de Cliente';
             document.getElementById('modal-body').innerHTML = `
-                <div class="space-y-3 text-sm">
-                    <div class="flex items-start justify-between border-b border-slate-800 pb-3">
+                <div class="space-y-3 text-xs">
+                    <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-800">
                         <div>
                             <h4 class="text-lg font-bold text-white">${c.name}</h4>
-                            <p class="text-xs font-mono text-slate-400">${c.phone || 'Sin teléfono'}</p>
+                            <p class="text-sky-400 font-mono text-[11px] mt-0.5">${c.phone || 'Sin teléfono'}</p>
                         </div>
-                        <select id="detail-client-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-sky-300 font-bold">
+                        <select id="detail-client-status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
                             <option value="pendiente" ${c.status === 'pendiente' ? 'selected' : ''}>🟡 Pendiente</option>
                             <option value="en_curso" ${c.status === 'en_curso' ? 'selected' : ''}>🔵 En Curso</option>
                             <option value="finalizado" ${c.status === 'finalizado' ? 'selected' : ''}>🟢 Finalizado</option>
                         </select>
                     </div>
 
-                    <div class="border-b border-slate-800 pb-3">
-                        <p class="text-[10px] font-mono uppercase tracking-wider text-slate-400">PRODUCTO</p>
-                        <p class="text-base font-bold text-white mt-0.5">${c.product}</p>
+                    <div class="pb-2.5 border-b border-slate-800">
+                        <p class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Producto</p>
+                        <p class="text-sm font-bold text-white mt-0.5">${c.product}</p>
                     </div>
 
-                    <div class="space-y-1.5 text-xs border-b border-slate-800 pb-3">
-                        <div class="flex justify-between"><span class="text-slate-400">PESO:</span><span class="font-bold text-white">${c.weight || '-'}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">VOLUMEN:</span><span class="font-bold text-white">${c.volume || '-'}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">MODALIDAD:</span><span class="font-bold text-white">${c.modality || 'all_inclusive'}</span></div>
+                    <div class="space-y-1.5 pb-2.5 border-b border-slate-800 font-mono">
+                        <div class="flex justify-between"><span class="text-slate-400">PESO:</span><span class="text-white font-semibold">${c.weight || '-'}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">VOLUMEN:</span><span class="text-white font-semibold">${c.volume || '-'}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">MODALIDAD:</span><span class="text-white font-semibold">${c.modality || 'all_inclusive'}</span></div>
                     </div>
 
-                    <div class="space-y-1.5 text-xs border-b border-slate-800 pb-3 font-mono">
-                        <div class="flex justify-between"><span class="text-slate-400">FOB:</span><span class="font-bold text-white">USD ${c.fob || 0}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">FLETE:</span><span class="font-bold text-white">USD ${c.freight || 0}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">SEGURO:</span><span class="font-bold text-white">USD ${c.insurance || 0}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">DERECHOS (DI):</span><span class="font-bold text-white">USD ${c.duties || 0}</span></div>
-                        <div class="flex justify-between"><span class="text-slate-400">IMPUESTOS:</span><span class="font-bold text-white">USD ${c.taxes || 0}</span></div>
+                    <div class="space-y-1.5 pb-2.5 border-b border-slate-800 font-mono">
+                        <div class="flex justify-between"><span class="text-slate-400">FOB:</span><span class="text-white">USD ${c.fob || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">FLETE:</span><span class="text-white">USD ${c.freight || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">SEGURO:</span><span class="text-white">USD ${c.insurance || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">DERECHOS (DI):</span><span class="text-white">USD ${c.duties || 0}</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">IMPUESTOS:</span><span class="text-white">USD ${c.taxes || 0}</span></div>
                     </div>
 
                     <div class="flex justify-between items-center pt-1 pb-2 font-mono">
                         <span class="text-sm font-bold text-amber-400">TOTAL:</span>
                         <span class="text-lg font-extrabold text-amber-400">USD ${c.total || 0}</span>
+                    </div>
+
+                    <!-- SECCIÓN COMENTARIOS / BITÁCORA DE LA FICHA -->
+                    <div class="pt-2 border-t border-slate-800 space-y-2">
+                        <p class="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-bold flex items-center gap-1.5">
+                            <i data-lucide="message-square" class="w-3.5 h-3.5"></i> Comentarios y Seguimiento
+                        </p>
+                        <div id="client-comments-list" data-client-id="${c.id}" class="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                            <p class="text-[11px] text-slate-500">Cargando comentarios...</p>
+                        </div>
+                        <form id="client-comment-form" class="flex gap-1.5 pt-1">
+                            <input type="text" id="client-comment-input" placeholder="Agregar nota o comentario..." required class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400">
+                            <button type="submit" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer">Enviar</button>
+                        </form>
                     </div>
 
                     <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
@@ -1797,13 +1142,819 @@
             modal.classList.remove('hidden');
             lucide.createIcons();
 
+            const commentChatId = 'client-' + c.id;
+            const renderComments = () => {
+                const listEl = document.getElementById('client-comments-list');
+                if (!listEl) return;
+                const notes = AppState.messages[commentChatId] || [];
+                if (notes.length === 0) {
+                    listEl.innerHTML = `<p class="text-[11px] text-slate-500 italic">Sin comentarios aún. Escribe el primero abajo.</p>`;
+                    return;
+                }
+                listEl.innerHTML = notes.map(n => `
+                    <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
+                        <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                            <span class="font-bold text-sky-300">${n.sender}</span>
+                            <span class="font-mono">${n.time || ''}</span>
+                        </div>
+                        <p class="text-slate-200 leading-snug">${n.text}</p>
+                    </div>
+                `).join('');
+                listEl.scrollTop = listEl.scrollHeight;
+            };
+
+            renderComments();
+
+            document.getElementById('client-comment-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const inp = document.getElementById('client-comment-input');
+                const text = inp.value.trim();
+                if (!text) return;
+
+                const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                if (!AppState.messages[commentChatId]) AppState.messages[commentChatId] = [];
+                const noteObj = {
+                    id: Date.now(),
+                    sender: AppState.currentUser.name,
+                    role: AppState.currentUser.role,
+                    time: now,
+                    text,
+                    isMe: true
+                };
+                AppState.messages[commentChatId].push(noteObj);
+                c.last_note = text;
+                inp.value = '';
+                renderComments();
+                renderClientsCards();
+
+                await persistMessageToSupabase(commentChatId, noteObj);
+                if (supabaseClient && !String(c.id).startsWith('cli-')) {
+                    await supabaseClient.from('nefa_clients').update({ last_note: text }).eq('id', c.id);
+                }
+            });
+
             document.getElementById('detail-client-status').addEventListener('change', async (e) => {
                 c.status = e.target.value;
                 renderClientsCards();
-                if (supabaseClient && !c.id.startsWith('cli-')) {
+                if (supabaseClient && !String(c.id).startsWith('cli-')) {
                     await supabaseClient.from('nefa_clients').update({ status: c.status }).eq('id', c.id);
                 }
             });
+        }
+
+        function openClientFormModal(clientId = null) {
+            const existing = clientId ? AppState.clients.find(c => c.id === clientId) : null;
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = existing ? 'Editar Ficha de Cliente' : 'Nueva Ficha de Cliente';
+            document.getElementById('modal-body').innerHTML = `
+                <form id="new-client-form" class="space-y-2.5 text-xs">
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-slate-400 block mb-1">Nombre Cliente</label>
+                            <input type="text" id="cli-name" required value="${existing ? existing.name : ''}" placeholder="Ej. Jose Vitor" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                        </div>
+                        <div>
+                            <label class="text-slate-400 block mb-1">Teléfono</label>
+                            <input type="text" id="cli-phone" value="${existing ? (existing.phone || '') : ''}" placeholder="+54 9 11..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="col-span-2">
+                            <label class="text-slate-400 block mb-1">Producto / Mercadería</label>
+                            <input type="text" id="cli-product" required value="${existing ? existing.product : ''}" placeholder="Ej. Maquinas electricas portatiles" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                        </div>
+                        <div>
+                            <label class="text-slate-400 block mb-1">Estado</label>
+                            <select id="cli-status" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white">
+                                <option value="pendiente" ${!existing || existing.status === 'pendiente' ? 'selected' : ''}>🟡 Pendiente</option>
+                                <option value="en_curso" ${existing && existing.status === 'en_curso' ? 'selected' : ''}>🔵 En Curso</option>
+                                <option value="finalizado" ${existing && existing.status === 'finalizado' ? 'selected' : ''}>🟢 Finalizado</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div><label class="text-slate-400 block mb-1">Peso</label><input type="text" id="cli-weight" value="${existing ? (existing.weight || '-') : ''}" placeholder="16.5 kg" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"></div>
+                        <div><label class="text-slate-400 block mb-1">Volumen</label><input type="text" id="cli-volume" value="${existing ? (existing.volume || '-') : ''}" placeholder="-" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"></div>
+                        <div><label class="text-slate-400 block mb-1">Modalidad</label><input type="text" id="cli-modality" value="${existing ? (existing.modality || 'all_inclusive') : 'all_inclusive'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"></div>
+                    </div>
+                    <div class="grid grid-cols-5 gap-1.5 font-mono">
+                        <div><label class="text-slate-400 block mb-1">FOB</label><input type="number" id="cli-fob" value="${existing ? (existing.fob || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+                        <div><label class="text-slate-400 block mb-1">Flete</label><input type="number" id="cli-freight" value="${existing ? (existing.freight || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+                        <div><label class="text-slate-400 block mb-1">Seguro</label><input type="number" id="cli-ins" value="${existing ? (existing.insurance || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+                        <div><label class="text-slate-400 block mb-1">DI</label><input type="number" id="cli-duties" value="${existing ? (existing.duties || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+                        <div><label class="text-slate-400 block mb-1">Imp.</label><input type="number" id="cli-taxes" value="${existing ? (existing.taxes || 0) : 0}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+                    </div>
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 text-slate-950 font-bold text-xs cursor-pointer mt-2">
+                        ${existing ? 'Actualizar Ficha' : 'Guardar Ficha de Cliente'}
+                    </button>
+                </form>
+            `;
+            modal.classList.remove('hidden');
+
+            document.getElementById('new-client-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const fob = Number(document.getElementById('cli-fob').value) || 0;
+                const freight = Number(document.getElementById('cli-freight').value) || 0;
+                const insurance = Number(document.getElementById('cli-ins').value) || 0;
+                const duties = Number(document.getElementById('cli-duties').value) || 0;
+                const taxes = Number(document.getElementById('cli-taxes').value) || 0;
+                const product = document.getElementById('cli-product').value.trim();
+                const status = document.getElementById('cli-status').value;
+
+                const clientPayload = {
+                    name: document.getElementById('cli-name').value.trim(),
+                    phone: document.getElementById('cli-phone').value.trim() || '-',
+                    status,
+                    product,
+                    weight: document.getElementById('cli-weight').value.trim() || '-',
+                    volume: document.getElementById('cli-volume').value.trim() || '-',
+                    modality: document.getElementById('cli-modality').value.trim() || 'all_inclusive',
+                    fob, freight, insurance, duties, taxes,
+                    total: fob + freight + insurance + duties + taxes,
+                    last_note: existing ? (existing.last_note || `📁 ${product}`) : `📁 ${product}`
+                };
+
+                AppState.clientFilter = status;
+                document.querySelectorAll('.client-filter-btn').forEach(b => {
+                    const active = b.dataset.clientFilter === status;
+                    b.className = active
+                        ? 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer'
+                        : 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer';
+                });
+
+                modal.classList.add('hidden');
+
+                if (existing) {
+                    Object.assign(existing, clientPayload);
+                    renderClientsCards();
+                    if (supabaseClient && !String(existing.id).startsWith('cli-')) {
+                        await supabaseClient.from('nefa_clients').update(clientPayload).eq('id', existing.id);
+                    }
+                } else {
+                    const newClient = {
+                        id: 'cli-' + Date.now(),
+                        ...clientPayload,
+                        updated_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    };
+                    AppState.clients.unshift(newClient);
+                    renderClientsCards();
+
+                    if (supabaseClient) {
+                        const { data } = await supabaseClient.from('nefa_clients').insert([clientPayload]).select();
+                        if (data && data[0]) newClient.id = data[0].id;
+                    }
+                }
+            });
+        }
+
+        async function deleteClient(clientId) {
+            const c = AppState.clients.find(item => item.id === clientId);
+            if (!c) return;
+
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = 'Eliminar Ficha de Cliente';
+            document.getElementById('modal-body').innerHTML = `
+                <div class="space-y-4 text-xs">
+                    <p class="text-slate-300">¿Estás seguro de que deseas eliminar permanentemente la ficha de <strong class="text-white">${c.name}</strong> (${c.product})?</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="document.getElementById('custom-modal').classList.add('hidden')" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer">Cancelar</button>
+                        <button type="button" id="confirm-delete-client-btn" class="py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer">Sí, Eliminar</button>
+                    </div>
+                </div>
+            `;
+            modal.classList.remove('hidden');
+
+            document.getElementById('confirm-delete-client-btn').addEventListener('click', async () => {
+                AppState.clients = AppState.clients.filter(item => item.id !== clientId);
+                modal.classList.add('hidden');
+                renderClientsCards();
+
+                if (supabaseClient && !String(clientId).startsWith('cli-')) {
+                    await supabaseClient.from('nefa_clients').delete().eq('id', clientId);
+                }
+            });
+        }
+
+        function renderMessages() {
+            const container = document.getElementById('chat-messages-container');
+            if (!AppState.activeChatId) {
+                container.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-slate-500 text-xs font-mono"><p>Selecciona o crea un chat para comenzar</p></div>`;
+                return;
+            }
+            const msgs = AppState.messages[AppState.activeChatId] || [];
+
+            container.innerHTML = msgs.map(msg => {
+                let attachmentHtml = '';
+                if (msg.attachment) {
+                    if (msg.attachment.type === 'image') {
+                        attachmentHtml = `
+                            <div class="mt-2 rounded-xl overflow-hidden border border-white/15 max-w-xs">
+                                <img src="${msg.attachment.url}" alt="${msg.attachment.name}" class="w-full h-auto object-cover max-h-60 cursor-pointer" onclick="window.open('${msg.attachment.url}', '_blank')">
+                                <div class="px-2.5 py-1 bg-slate-950/80 text-[10px] font-mono text-slate-300 flex justify-between">
+                                    <span class="truncate">${msg.attachment.name}</span>
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                        attachmentHtml = `
+                            <a href="${msg.attachment.url}" target="_blank" download="${msg.attachment.name}" class="mt-2 flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/60 border border-sky-400/30 hover:border-sky-400 transition max-w-xs">
+                                <div class="p-2 rounded-lg bg-sky-500/20 text-sky-400">
+                                    <i data-lucide="file-text" class="w-4 h-4"></i>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-xs font-semibold text-white truncate">${msg.attachment.name}</p>
+                                    <p class="text-[10px] font-mono text-slate-400">Descargar archivo</p>
+                                </div>
+                            </a>
+                        `;
+                    }
+                }
+
+                if (msg.isMe) {
+                    return `
+                        <div class="flex flex-col items-end">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="text-[10px] font-mono text-slate-500">${msg.time}</span>
+                                <span class="text-xs font-semibold text-sky-300">${msg.sender}</span>
+                            </div>
+                            <div class="max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-gradient-to-br from-sky-500/30 to-emerald-500/20 border border-sky-400/40 text-slate-100 text-sm shadow-md">
+                                ${msg.text ? `<p class="leading-relaxed whitespace-pre-wrap">${msg.text}</p>` : ''}
+                                ${attachmentHtml}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    return `
+                        <div class="flex items-start gap-2.5">
+                            <div class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold text-sky-400 shrink-0 mt-1">
+                                ${msg.sender.substring(0, 2).toUpperCase()}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <span class="text-xs font-bold text-white">${msg.sender}</span>
+                                    <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-400">${msg.role || 'Externo'}</span>
+                                    <span class="text-[10px] font-mono text-slate-500">${msg.time}</span>
+                                </div>
+                                <div class="inline-block max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tl-sm px-4 py-2.5 bg-slate-900/90 border border-slate-700/80 text-slate-200 text-sm shadow-md">
+                                    ${msg.text ? `<p class="leading-relaxed whitespace-pre-wrap">${msg.text}</p>` : ''}
+                                    ${attachmentHtml}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+            }).join('');
+
+            container.scrollTop = container.scrollHeight;
+            lucide.createIcons();
+        }
+
+        function renderWorkspaceFiles() {
+            const images = AppState.sharedFiles.filter(f => f.type === 'image');
+            const docs = AppState.sharedFiles.filter(f => f.type !== 'image');
+
+            document.getElementById('images-count').textContent = images.length;
+            document.getElementById('docs-count').textContent = docs.length;
+
+            document.getElementById('shared-images-grid').innerHTML = images.map(img => `
+                <div class="group relative rounded-xl overflow-hidden border border-slate-700/80 bg-slate-900 aspect-square cursor-pointer" onclick="window.open('${img.url}', '_blank')">
+                    <img src="${img.url}" alt="${img.name}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                    <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent p-1.5">
+                        <p class="text-[10px] text-white truncate font-medium">${img.name}</p>
+                    </div>
+                </div>
+            `).join('');
+
+            document.getElementById('shared-docs-list').innerHTML = docs.map(doc => `
+                <a href="${doc.url}" target="_blank" download="${doc.name}" class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 transition group">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="p-2 rounded-lg bg-emerald-500/15 text-emerald-400">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-xs font-medium text-slate-200 truncate group-hover:text-sky-300">${doc.name}</p>
+                            <p class="text-[10px] font-mono text-slate-500">${doc.uploader}</p>
+                        </div>
+                    </div>
+                    <i data-lucide="download" class="w-4 h-4 text-slate-500 group-hover:text-sky-400 shrink-0"></i>
+                </a>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function renderTasks() {
+            const list = document.getElementById('tasks-list');
+            list.innerHTML = AppState.tasks.map(t => `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 gap-2">
+                    <label class="flex items-center gap-2.5 text-xs cursor-pointer flex-1 min-w-0">
+                        <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTask('${t.id}')" class="rounded border-slate-600 text-emerald-500 focus:ring-0 bg-slate-950">
+                        <span class="${t.done ? 'line-through text-slate-500' : 'text-slate-200'} truncate">${t.text}</span>
+                    </label>
+                </div>
+            `).join('');
+        }
+
+        window.toggleTask = async function(id) {
+            const task = AppState.tasks.find(t => String(t.id) === String(id));
+            if (task) {
+                task.done = !task.done;
+                renderTasks();
+                if (supabaseClient) {
+                    await supabaseClient.from('nefa_tasks').update({ is_done: task.done }).eq('id', task.id);
+                }
+            }
+        };
+
+        // 8. PUENTE WHATSAPP REAL POR USUARIO
+        let bridgePollingInterval = null;
+
+        async function connectToRealWhatsAppBridge() {
+            const urlInput = document.getElementById('wa-bridge-url').value.trim().replace(/\/$/, '');
+            const usernameInput = document.getElementById('login-username').value.trim();
+
+            if (!usernameInput) {
+                showMsnPopup({
+                    title: 'Escribe tu nombre primero',
+                    subtitle: 'Identificación requerida',
+                    message: 'Ingresa tu Nombre o Alias a la izquierda para vincular tu sesión personal de WhatsApp.',
+                    statusColor: 'bg-amber-400'
+                });
+                document.getElementById('login-username').focus();
+                return;
+            }
+
+            if (!urlInput) return;
+
+            AppState.currentUser.name = usernameInput;
+            AppState.currentUser.role = document.getElementById('login-role').value;
+            AppState.currentUser.status = document.getElementById('login-status').value;
+            AppState.currentUser.sessionKey = usernameInput.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'default';
+
+            AppState.bridgeUrl = urlInput;
+            localStorage.setItem('nefa_wa_bridge_url', urlInput);
+
+            const statusPill = document.getElementById('qr-status-pill');
+            const labelEl = document.getElementById('qr-token-label');
+            const connectBtn = document.getElementById('connect-real-bridge-btn');
+            const qrContainer = document.getElementById('qr-container');
+
+            statusPill.textContent = 'INICIANDO...';
+            statusPill.className = 'px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]';
+            connectBtn.disabled = true;
+            connectBtn.textContent = 'Conectando...';
+            labelEl.textContent = 'Despertando servidor nube NEFA (puede demorar ~25s la 1ra vez)...';
+
+            if (bridgePollingInterval) clearInterval(bridgePollingInterval);
+
+            const fetchQr = async () => {
+                try {
+                    const res = await fetch(`${AppState.bridgeUrl}/qr?session=${encodeURIComponent(AppState.currentUser.sessionKey)}`);
+                    const data = await res.json();
+
+                    if (data.status === 'connected') {
+                        clearInterval(bridgePollingInterval);
+                        AppState.waConnected = true;
+                        updateWaStatusIndicators(true);
+                        enterWorkspace('wa');
+                        startIncomingWaMessagesPolling();
+                        showMsnPopup({
+                            title: 'WhatsApp Conectado',
+                            subtitle: `Sesión de ${AppState.currentUser.name} activa`,
+                            message: 'Ya puedes chatear con tus contactos reales de WhatsApp.',
+                            statusColor: 'bg-emerald-400'
+                        });
+                    } else if (data.qr) {
+                        statusPill.textContent = 'ESCANEA EL QR';
+                        statusPill.className = 'px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px]';
+                        connectBtn.textContent = 'QR Activo';
+                        labelEl.textContent = `Escanea con WhatsApp en el celular de ${AppState.currentUser.name}`;
+                        qrContainer.innerHTML = '';
+                        new QRCode(qrContainer, {
+                            text: data.qr,
+                            width: 144,
+                            height: 144,
+                            colorDark: "#060b14",
+                            colorLight: "#ffffff",
+                            correctLevel: QRCode.CorrectLevel.M
+                        });
+                    } else {
+                        labelEl.textContent = 'Generando código QR único, aguarda un instante...';
+                    }
+                } catch (err) {
+                    statusPill.textContent = 'REINTENTANDO';
+                    statusPill.className = 'px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]';
+                    labelEl.textContent = 'El servidor nube está iniciando, reintentando automáticamente...';
+                }
+            };
+
+            fetchQr();
+            bridgePollingInterval = setInterval(fetchQr, 3000);
+        }
+
+        function updateWaStatusIndicators(connected) {
+            const dot = document.getElementById('wa-connection-dot');
+            const bannerStatus = document.getElementById('wa-banner-status');
+            if (connected) {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                bannerStatus.textContent = 'CONECTADO';
+                bannerStatus.className = 'font-mono text-[10px] font-bold text-emerald-400';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                bannerStatus.textContent = 'DESCONECTADO';
+                bannerStatus.className = 'font-mono text-[10px] font-bold text-rose-400';
+            }
+        }
+
+        function startIncomingWaMessagesPolling() {
+            setInterval(async () => {
+                if (!AppState.waConnected) return;
+                try {
+                    const res = await fetch(`${AppState.bridgeUrl}/messages?session=${encodeURIComponent(AppState.currentUser.sessionKey)}`);
+                    const data = await res.json();
+                    if (data.messages && data.messages.length > 0) {
+                        data.messages.forEach(async msg => {
+                            const phoneClean = msg.from.split('@')[0];
+                            const contactId = `wa-${phoneClean}`;
+
+                            let contact = AppState.whatsappContacts.find(c => c.id === contactId);
+                            if (!contact) {
+                                contact = {
+                                    id: contactId,
+                                    name: `${msg.sender} (WA)`,
+                                    phone: phoneClean,
+                                    status: 'online',
+                                    subtext: `+${phoneClean}`,
+                                    unread: 0
+                                };
+                                AppState.whatsappContacts.unshift(contact);
+                            }
+
+                            if (!AppState.messages[contactId]) AppState.messages[contactId] = [];
+                            const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            const newMsgObj = {
+                                id: msg.id,
+                                sender: msg.sender,
+                                role: 'WhatsApp',
+                                time,
+                                text: msg.text,
+                                isMe: false
+                            };
+                            AppState.messages[contactId].push(newMsgObj);
+
+                            await persistMessageToSupabase(contactId, newMsgObj);
+
+                            if (AppState.activeChatId === contactId && AppState.appMode === 'wa') {
+                                renderMessages();
+                            } else {
+                                contact.unread = (contact.unread || 0) + 1;
+                                renderSidebar();
+                                showMsnPopup({
+                                    title: msg.sender,
+                                    subtitle: 'Nuevo mensaje de WhatsApp',
+                                    message: msg.text,
+                                    avatarText: msg.sender.substring(0, 2).toUpperCase(),
+                                    statusColor: 'bg-emerald-400',
+                                    chatId: contactId,
+                                    mode: 'wa'
+                                });
+                            }
+                        });
+                    }
+                } catch (e) {}
+            }, 2500);
+        }
+
+        // 9. ENTRADA AL WORKSPACE
+        function enterWorkspace(initialMode = 'team') {
+            document.getElementById('header-user-name').textContent = AppState.currentUser.name;
+            document.getElementById('header-user-role').textContent = AppState.currentUser.role;
+            document.getElementById('my-avatar-box').textContent = AppState.currentUser.name.substring(0, 2).toUpperCase();
+            document.getElementById('msn-status-selector').value = AppState.currentUser.status;
+            updateUserStatusUI(AppState.currentUser.status);
+
+            const loginScreen = document.getElementById('login-screen');
+            loginScreen.classList.add('opacity-0', 'pointer-events-none');
+            setTimeout(() => {
+                loginScreen.classList.add('hidden');
+                document.getElementById('main-workspace').classList.remove('hidden');
+                switchAppMode(initialMode);
+            }, 350);
+
+            loadInitialSupabaseData();
+            subscribeSupabaseRealtime();
+        }
+
+        function updateUserStatusUI(status) {
+            const avatarBox = document.getElementById('my-avatar-box');
+            const statusDot = document.getElementById('my-status-dot');
+            avatarBox.classList.remove('msn-avatar-ring-online', 'msn-avatar-ring-busy', 'msn-avatar-ring-away');
+            if (status === 'online') {
+                avatarBox.classList.add('msn-avatar-ring-online');
+                statusDot.className = 'absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-slate-900';
+            } else if (status === 'busy') {
+                avatarBox.classList.add('msn-avatar-ring-busy');
+                statusDot.className = 'absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 border-2 border-slate-900';
+            } else {
+                avatarBox.classList.add('msn-avatar-ring-away');
+                statusDot.className = 'absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-900';
+            }
+        }
+
+        // 10. EVENTOS DE INTERFAZ Y FORMULARIOS
+        document.getElementById('normal-login-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const username = document.getElementById('login-username').value.trim();
+            if (!username) return;
+
+            AppState.currentUser = {
+                name: username,
+                role: document.getElementById('login-role').value,
+                status: document.getElementById('login-status').value,
+                sessionKey: username.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'default'
+            };
+            localStorage.setItem('nefa_saved_user', JSON.stringify(AppState.currentUser));
+            enterWorkspace('team');
+        });
+
+        document.getElementById('connect-real-bridge-btn').addEventListener('click', connectToRealWhatsAppBridge);
+        document.getElementById('mode-team-btn').addEventListener('click', () => switchAppMode('team'));
+        document.getElementById('mode-wa-btn').addEventListener('click', () => switchAppMode('wa'));
+
+        document.getElementById('open-qr-from-sidebar-btn').addEventListener('click', () => {
+            const loginScreen = document.getElementById('login-screen');
+            loginScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+            document.getElementById('login-username').value = AppState.currentUser.name;
+            connectToRealWhatsAppBridge();
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            localStorage.removeItem('nefa_saved_user');
+            location.reload();
+        });
+
+        // Iniciar nuevo chat real de WhatsApp por número de teléfono
+        document.getElementById('new-wa-chat-btn').addEventListener('click', () => {
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = 'Nuevo Chat de WhatsApp';
+            document.getElementById('modal-body').innerHTML = `
+                <form id="new-wa-form" class="space-y-3">
+                    <div>
+                        <label class="text-xs text-slate-400 block mb-1">Nombre del Contacto / Cliente</label>
+                        <input type="text" id="wa-contact-name" required placeholder="Ej. Carlos Mendoza" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="text-xs text-slate-400 block mb-1">Número con código de país (sin + ni espacios)</label>
+                        <input type="text" id="wa-contact-phone" required placeholder="Ej. 5491123456789" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono">
+                    </div>
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer">Abrir Conversación</button>
+                </form>
+            `;
+            modal.classList.remove('hidden');
+            document.getElementById('new-wa-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const name = document.getElementById('wa-contact-name').value.trim();
+                const phone = document.getElementById('wa-contact-phone').value.replace(/\D/g, '');
+                if (!phone) return;
+                const contactId = `wa-${phone}`;
+                if (!AppState.whatsappContacts.find(c => c.id === contactId)) {
+                    AppState.whatsappContacts.unshift({
+                        id: contactId,
+                        name,
+                        phone,
+                        status: 'online',
+                        subtext: `+${phone}`,
+                        unread: 0
+                    });
+                }
+                if (!AppState.messages[contactId]) AppState.messages[contactId] = [];
+                modal.classList.add('hidden');
+                selectChat(contactId);
+            });
+        });
+
+        // Envío de mensajes y archivos reales
+        document.getElementById('chat-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!AppState.activeChatId) return;
+
+            const input = document.getElementById('message-input');
+            const text = input.value.trim();
+            if (!text && !AppState.pendingAttachment) return;
+
+            SoundEngine.playSend();
+
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            let uploadedAttachment = null;
+
+            if (AppState.pendingAttachment) {
+                const publicUrl = await uploadToSupabaseStorage(AppState.pendingAttachment.file);
+                uploadedAttachment = {
+                    type: AppState.pendingAttachment.type,
+                    name: AppState.pendingAttachment.name,
+                    size: AppState.pendingAttachment.size,
+                    url: publicUrl || AppState.pendingAttachment.localUrl
+                };
+                AppState.sharedFiles.unshift({
+                    id: Date.now(),
+                    ...uploadedAttachment,
+                    uploader: AppState.currentUser.name
+                });
+                renderWorkspaceFiles();
+            }
+
+            const msgObj = {
+                id: Date.now(),
+                sender: AppState.currentUser.name,
+                role: AppState.currentUser.role,
+                time: now,
+                text,
+                isMe: true,
+                attachment: uploadedAttachment
+            };
+
+            if (!AppState.messages[AppState.activeChatId]) AppState.messages[AppState.activeChatId] = [];
+            AppState.messages[AppState.activeChatId].push(msgObj);
+
+            input.value = '';
+            AppState.pendingAttachment = null;
+            document.getElementById('attachment-preview-bar').classList.add('hidden');
+            renderMessages();
+
+            await persistMessageToSupabase(AppState.activeChatId, msgObj);
+
+            if (AppState.activeChatId.startsWith('wa-')) {
+                const phoneNumber = AppState.activeChatId.replace('wa-', '');
+                if (!AppState.waConnected) {
+                    showMsnPopup({
+                        title: 'Puente WhatsApp Desconectado',
+                        subtitle: 'Mensaje guardado localmente',
+                        message: 'Vincula tu QR en el menú lateral para enviar mensajes reales por WhatsApp.',
+                        statusColor: 'bg-rose-500'
+                    });
+                } else {
+                    try {
+                        await fetch(`${AppState.bridgeUrl}/send`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                to: phoneNumber,
+                                text: text || `Archivo adjunto: ${uploadedAttachment?.name}`,
+                                session: AppState.currentUser.sessionKey
+                            })
+                        });
+                    } catch (err) {
+                        console.error('Error enviando a WhatsApp Bridge:', err);
+                    }
+                }
+            }
+        });
+
+        // Zumbido MSN
+        document.getElementById('nudge-btn').addEventListener('click', async () => {
+            if (!AppState.activeChatId) return;
+            SoundEngine.playNudge();
+            const workspace = document.getElementById('main-workspace');
+            workspace.classList.remove('animate-nudge');
+            void workspace.offsetWidth;
+            workspace.classList.add('animate-nudge');
+
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const msgObj = {
+                id: Date.now(),
+                sender: AppState.currentUser.name,
+                role: AppState.currentUser.role,
+                time: now,
+                text: '⚡ ¡ZUMBIDO! Ha enviado un toque de atención.',
+                isMe: true
+            };
+            if (!AppState.messages[AppState.activeChatId]) AppState.messages[AppState.activeChatId] = [];
+            AppState.messages[AppState.activeChatId].push(msgObj);
+            renderMessages();
+            await persistMessageToSupabase(AppState.activeChatId, msgObj);
+        });
+
+        // Manejo de Archivos
+        function handleSelectedFile(file) {
+            if (!file) return;
+            const isImage = file.type.startsWith('image/');
+            AppState.pendingAttachment = {
+                file,
+                type: isImage ? 'image' : 'doc',
+                name: file.name,
+                size: `${(file.size / 1024).toFixed(1)} KB`,
+                localUrl: URL.createObjectURL(file)
+            };
+            document.getElementById('attachment-preview-name').textContent = file.name;
+            document.getElementById('attachment-preview-size').textContent = `(${AppState.pendingAttachment.size})`;
+            document.getElementById('attachment-preview-bar').classList.remove('hidden');
+        }
+
+        document.getElementById('trigger-file-btn').addEventListener('click', () => document.getElementById('file-upload-input').click());
+        document.getElementById('quick-upload-header-btn').addEventListener('click', () => document.getElementById('file-upload-input').click());
+        document.getElementById('drop-zone').addEventListener('click', () => document.getElementById('file-upload-input').click());
+        document.getElementById('file-upload-input').addEventListener('change', (e) => handleSelectedFile(e.target.files[0]));
+        document.getElementById('remove-attachment-btn').addEventListener('click', () => {
+            AppState.pendingAttachment = null;
+            document.getElementById('attachment-preview-bar').classList.add('hidden');
+        });
+
+        // Tareas
+        document.getElementById('add-task-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('new-task-input');
+            const title = input.value.trim();
+            if (!title) return;
+            input.value = '';
+            const tempTask = { id: Date.now(), text: title, done: false };
+            AppState.tasks.unshift(tempTask);
+            renderTasks();
+
+            if (supabaseClient) {
+                const { data } = await supabaseClient.from('nefa_tasks').insert([{ title, is_done: false }]).select();
+                if (data && data[0]) tempTask.id = data[0].id;
+            }
+        });
+
+        // Crear nuevo canal Slack
+        document.getElementById('add-channel-btn').addEventListener('click', () => {
+            const modal = document.getElementById('custom-modal');
+            document.getElementById('modal-title').textContent = 'Crear Canal de Equipo';
+            document.getElementById('modal-body').innerHTML = `
+                <form id="new-channel-form" class="space-y-3">
+                    <div>
+                        <label class="text-xs text-slate-400 block mb-1">Nombre del canal</label>
+                        <input type="text" id="new-chan-name" required placeholder="ej. ventas-europa" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="text-xs text-slate-400 block mb-1">Propósito</label>
+                        <input type="text" id="new-chan-desc" placeholder="Descripción breve..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                    </div>
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-xs cursor-pointer">Crear Canal</button>
+                </form>
+            `;
+            modal.classList.remove('hidden');
+            document.getElementById('new-channel-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const name = document.getElementById('new-chan-name').value.trim().toLowerCase().replace(/\s+/g, '-');
+                const desc = document.getElementById('new-chan-desc').value.trim() || 'Canal de equipo';
+                const id = 'chan-' + Date.now();
+                AppState.channels.push({ id, name, desc, unread: 0 });
+                AppState.messages[id] = [];
+                modal.classList.add('hidden');
+                selectChat(id);
+
+                if (supabaseClient) {
+                    await supabaseClient.from('nefa_channels').insert([{ id, name, description: desc }]);
+                }
+            });
+        });
+
+        // Filtros y creación de fichas de Clientes
+        document.querySelectorAll('.client-filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                AppState.clientFilter = btn.dataset.clientFilter;
+                document.querySelectorAll('.client-filter-btn').forEach(b => {
+                    const active = b.dataset.clientFilter === AppState.clientFilter;
+                    b.className = active
+                        ? 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-pointer'
+                        : 'client-filter-btn py-1 px-1.5 rounded-lg text-[10px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer';
+                });
+                renderClientsCards(document.getElementById('contact-search').value);
+            });
+        });
+
+        document.getElementById('add-client-btn').addEventListener('click', () => openClientFormModal(null));
+
+        // Otros controles UI
+        document.getElementById('msn-status-selector').addEventListener('change', (e) => updateUserStatusUI(e.target.value));
+        document.getElementById('contact-search').addEventListener('input', (e) => renderSidebar(e.target.value));
+        document.querySelectorAll('.msn-emoji-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const inp = document.getElementById('message-input');
+                inp.value += btn.dataset.emoji;
+                inp.focus();
+            });
+        });
+        document.getElementById('tab-files-btn').addEventListener('click', () => {
+            document.getElementById('panel-files-content').classList.remove('hidden');
+            document.getElementById('panel-tasks-content').classList.add('hidden');
+        });
+        document.getElementById('tab-tasks-btn').addEventListener('click', () => {
+            document.getElementById('panel-tasks-content').classList.remove('hidden');
+            document.getElementById('panel-files-content').classList.add('hidden');
+        });
+        document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('custom-modal').classList.add('hidden'));
+        document.getElementById('mobile-menu-btn').addEventListener('click', () => document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]'));
+        document.getElementById('toggle-right-panel-btn').addEventListener('click', () => document.getElementById('right-workspace-panel').classList.toggle('translate-x-[120%]'));
+
+        // Restaurar sesión guardada si existe
+        const savedUser = localStorage.getItem('nefa_saved_user');
+        if (savedUser) {
+            try {
+                AppState.currentUser = JSON.parse(savedUser);
+                enterWorkspace('team');
+            } catch (e) {}
         }
 
         // 12. SOPORTE PWA INSTALABLE (MANIFEST + ICONO NEFA + SERVICE WORKER)
