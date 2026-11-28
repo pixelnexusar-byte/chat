@@ -679,7 +679,7 @@
                 { id: 'chan-clientes', name: 'soporte-whatsapp' }
             ],
             clients: [
-                { id: 'cli-1', name: 'Jose Vitor', phone: '+157840064934021', status: 'en_curso', product: 'Maquinas electricas portatiles', weight: '16.5 kg', volume: '-', modality: 'all_inclusive', fob: 70, freight: 0, insurance: 0, duties: 0, taxes: 0, total: 70 }
+                { id: 'cli-1', name: 'Jose Vitor', phone: '+157840064934021', status: 'en_curso', product: 'Maquinas electricas portatiles', weight: '16.5 kg', volume: '-', modality: 'all_inclusive', fob: 70, freight: 0, insurance: 0, duties: 0, taxes: 0, total: 70, last_note: '' }
             ],
             waContacts: [],
             messages: { 'chan-general': [], 'chan-dev': [], 'chan-clientes': [] },
@@ -852,9 +852,11 @@
                     var cl = ipadState.clients[j];
                     var cCls = (ipadState.activeId === cl.id) ? 'list-item active' : 'list-item';
                     var badgeColor = cl.status === 'finalizado' ? '#34d399' : (cl.status === 'en_curso' ? '#38bdf8' : '#fbbf24');
+                    var noteHtml = cl.last_note ? '<div style="font-size:11px; color:#94a3b8; margin-top:3px; font-style:italic;">💬 ' + cl.last_note + '</div>' : '';
                     html += '<div class="' + cCls + '" onclick="selectClientById(\'' + cl.id + '\')">' +
                             '<div class="flex items-center justify-between"><span>' + cl.name + '</span><span style="font-size:10px; color:' + badgeColor + ';">●</span></div>' +
                             '<div style="font-size:11px; color:#38bdf8; margin-top:4px;">' + cl.product + ' • USD ' + (cl.total || 0) + '</div>' +
+                            noteHtml +
                             '</div>';
                 }
             } else if (ipadState.mode === 'wa') {
@@ -903,6 +905,25 @@
             }
         }
 
+        function buildClientCommentsHtml(clientId) {
+            var notes = ipadState.messages['client-' + clientId] || [];
+            if (notes.length === 0) {
+                return '<div style="font-size:12px; color:#64748b; font-style:italic; padding:6px 0;">Sin comentarios aún. Escribe el primero abajo.</div>';
+            }
+            var html = '';
+            for (var i = 0; i < notes.length; i++) {
+                var n = notes[i];
+                html += '<div style="background:#060d1a; border:1px solid #182b49; border-radius:10px; padding:8px 10px; margin-bottom:6px;">' +
+                            '<div class="flex justify-between" style="font-size:10px; color:#94a3b8; margin-bottom:3px;">' +
+                                '<strong style="color:#38bdf8;">' + n.sender + '</strong>' +
+                                '<span>' + (n.time || '') + '</span>' +
+                            '</div>' +
+                            '<div style="font-size:13px; color:#e2e8f0; word-wrap:break-word;">' + n.text + '</div>' +
+                        '</div>';
+            }
+            return html;
+        }
+
         function showClientDetail(c) {
             ipadState.activeId = c.id;
             document.getElementById('active-title').textContent = c.name;
@@ -932,11 +953,78 @@
                     '<div class="flex justify-between" style="padding-top:14px; font-size:18px; font-weight:bold; color:#fbbf24;">' +
                         '<span>TOTAL:</span><span>USD ' + (c.total || 0) + '</span>' +
                     '</div>' +
+
+                    '<div style="margin-top:16px; padding-top:14px; border-top:1px solid #1b3252;">' +
+                        '<div style="font-size:11px; font-weight:bold; color:#38bdf8; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:8px;">💬 Comentarios y Seguimiento</div>' +
+                        '<div id="ipad-client-comments" style="max-height:170px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin-bottom:10px;">' +
+                            buildClientCommentsHtml(c.id) +
+                        '</div>' +
+                        '<div class="flex items-center" style="gap:8px;">' +
+                            '<input type="text" id="ipad-client-comment-input" placeholder="Agregar nota o comentario..." style="margin-bottom:0; height:42px; font-size:15px;">' +
+                            '<button type="button" class="btn btn-blue btn-sm" style="height:42px; line-height:42px; padding:0 16px;" onclick="addClientCommentIpad(\'' + c.id + '\')">Enviar</button>' +
+                        '</div>' +
+                    '</div>' +
+
                     '<div class="flex" style="gap:8px; margin-top:16px; padding-top:12px; border-top:1px solid #1b3252;">' +
                         '<button type="button" class="btn btn-blue btn-sm flex-1" onclick="openClientFormModal(\'' + c.id + '\')">✎ Editar Ficha</button>' +
                         '<button type="button" class="btn btn-red btn-sm flex-1" onclick="deleteClientIpad(\'' + c.id + '\')">✕ Eliminar</button>' +
                     '</div>' +
                 '</div>';
+
+            var cInp = document.getElementById('ipad-client-comment-input');
+            if (cInp) {
+                cInp.onkeydown = function(e) {
+                    var code = e.keyCode || e.which;
+                    if (code === 13) addClientCommentIpad(c.id);
+                };
+            }
+        }
+
+        function addClientCommentIpad(clientId) {
+            var inp = document.getElementById('ipad-client-comment-input');
+            if (!inp) return;
+            var text = inp.value.replace(/^\s+|\s+$/g, '');
+            if (!text) return;
+
+            var d = new Date();
+            var time = (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+            var chatKey = 'client-' + clientId;
+            if (!ipadState.messages[chatKey]) ipadState.messages[chatKey] = [];
+            ipadState.messages[chatKey].push({ sender: ipadState.user, text: text, time: time, isMe: true });
+
+            for (var i = 0; i < ipadState.clients.length; i++) {
+                if (ipadState.clients[i].id === clientId) {
+                    ipadState.clients[i].last_note = text;
+                    break;
+                }
+            }
+
+            inp.value = '';
+            inp.blur();
+            window.scrollTo(0, 0);
+
+            var listBox = document.getElementById('ipad-client-comments');
+            if (listBox) {
+                listBox.innerHTML = buildClientCommentsHtml(clientId);
+                listBox.scrollTop = listBox.scrollHeight;
+            }
+            renderSidebar();
+
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', SUPABASE_URL + '/rest/v1/nefa_messages', true);
+            xhr.setRequestHeader('apikey', SUPABASE_KEY);
+            xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.send(JSON.stringify([{ chat_id: chatKey, sender: ipadState.user, role: ipadState.role, content: text }]));
+
+            if (String(clientId).indexOf('cli-') !== 0) {
+                var xPatch = new XMLHttpRequest();
+                xPatch.open('PATCH', SUPABASE_URL + '/rest/v1/nefa_clients?id=eq.' + encodeURIComponent(clientId), true);
+                xPatch.setRequestHeader('apikey', SUPABASE_KEY);
+                xPatch.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+                xPatch.setRequestHeader('Content-Type', 'application/json');
+                xPatch.send(JSON.stringify({ last_note: text }));
+            }
         }
 
         function updateClientStatusIpad(id, newStatus) {
@@ -1035,7 +1123,7 @@
                     xhr.send(JSON.stringify(payload));
                 }
             } else {
-                var newCli = { id: 'cli-' + new Date().getTime() };
+                var newCli = { id: 'cli-' + new Date().getTime(), last_note: '' };
                 for (var key in payload) { newCli[key] = payload[key]; }
                 ipadState.clients.unshift(newCli);
                 showClientDetail(newCli);
@@ -1145,7 +1233,7 @@
 
         function loadSupabaseData() {
             var xhr = new XMLHttpRequest();
-            xhr.open('GET', SUPABASE_URL + '/rest/v1/nefa_messages?select=*&order=created_at.asc&limit=150', true);
+            xhr.open('GET', SUPABASE_URL + '/rest/v1/nefa_messages?select=*&order=created_at.asc&limit=200', true);
             xhr.setRequestHeader('apikey', SUPABASE_KEY);
             xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
             xhr.onreadystatechange = function() {
@@ -1173,7 +1261,12 @@
                         ipadState.lastMsgId = lastRow.id;
                     }
                     ipadState.messages = grouped;
-                    if (ipadState.mode === 'team' || ipadState.mode === 'wa') renderMessages();
+                    if (ipadState.mode === 'team' || ipadState.mode === 'wa') {
+                        renderMessages();
+                    } else if (ipadState.mode === 'clients' && ipadState.activeId) {
+                        var listBox = document.getElementById('ipad-client-comments');
+                        if (listBox) listBox.innerHTML = buildClientCommentsHtml(ipadState.activeId);
+                    }
                 }
             };
             xhr.send();
