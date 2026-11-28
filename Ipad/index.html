@@ -136,6 +136,10 @@
             color: #041311;
             box-shadow: 0 4px 15px rgba(16, 185, 129, 0.35);
         }
+        .btn-red {
+            background-color: #dc2626;
+            color: #ffffff;
+        }
         .btn-sm {
             height: 36px;
             line-height: 36px;
@@ -559,7 +563,7 @@
                     <div class="flex items-center">
                         <button type="button" id="btn-voice-call" class="action-pill" onclick="openCallRoom('voice')">📞 Voz</button>
                         <button type="button" id="btn-video-call" class="action-pill" onclick="openCallRoom('video')">📹 Video</button>
-                        <button type="button" id="new-client-btn" class="btn btn-green btn-sm" style="display:none;" onclick="promptNewClient()">+ Cliente</button>
+                        <button type="button" id="new-client-btn" class="btn btn-green btn-sm" style="display:none;" onclick="openClientFormModal(null)">+ Cliente</button>
                         <button type="button" id="new-wa-btn" class="btn btn-green btn-sm" style="display:none;" onclick="promptNewWaChat()">+ Chat WA</button>
                     </div>
                 </div>
@@ -617,6 +621,43 @@
                 3. Toca <strong>Añadir</strong> arriba a la derecha.
             </p>
             <button type="button" class="btn btn-blue" onclick="document.getElementById('install-modal').style.display='none'">Entendido</button>
+        </div>
+    </div>
+
+    <!-- MODAL CREAR / EDITAR CLIENTE -->
+    <div id="client-form-modal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(2,6,23,0.92); z-index:999; padding:16px; overflow-y:auto; -webkit-overflow-scrolling:touch;">
+        <div class="card" style="max-width:480px; margin:16px auto; border-color:#38bdf8;">
+            <div class="flex items-center justify-between" style="margin-bottom:12px;">
+                <div class="card-title" id="client-form-title" style="margin:0;">Nueva Ficha de Cliente</div>
+                <button type="button" class="btn-exit" onclick="closeClientFormModal()">✕</button>
+            </div>
+            <input type="hidden" id="cf-id">
+            <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Nombre del Cliente</label>
+            <input type="text" id="cf-name" placeholder="Ej. Jose Vitor">
+            <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Teléfono</label>
+            <input type="text" id="cf-phone" placeholder="+54 9 351...">
+            <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Estado de Operación</label>
+            <select id="cf-status">
+                <option value="pendiente">🟡 Pendiente</option>
+                <option value="en_curso">🔵 En Curso</option>
+                <option value="finalizado">🟢 Finalizado</option>
+            </select>
+            <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Producto / Mercadería</label>
+            <input type="text" id="cf-product" placeholder="Ej. Maquinas electricas portatiles">
+            <div class="flex" style="gap:8px;">
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Peso</label><input type="text" id="cf-weight" placeholder="16.5 kg"></div>
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Volumen</label><input type="text" id="cf-volume" placeholder="-"></div>
+            </div>
+            <div class="flex" style="gap:8px;">
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">FOB (USD)</label><input type="number" id="cf-fob" value="0"></div>
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Flete (USD)</label><input type="number" id="cf-freight" value="0"></div>
+            </div>
+            <div class="flex" style="gap:8px;">
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Seguro (USD)</label><input type="number" id="cf-insurance" value="0"></div>
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Derechos DI</label><input type="number" id="cf-duties" value="0"></div>
+                <div class="flex-1"><label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Impuestos</label><input type="number" id="cf-taxes" value="0"></div>
+            </div>
+            <button type="button" class="btn btn-green" onclick="saveClientForm()">Guardar Ficha</button>
         </div>
     </div>
 
@@ -776,7 +817,12 @@
             if (mode === 'team') {
                 selectChat(ipadState.channels[0].id);
             } else if (mode === 'clients') {
-                if (ipadState.clients.length > 0) showClientDetail(ipadState.clients[0]);
+                if (ipadState.clients.length > 0) {
+                    showClientDetail(ipadState.clients[0]);
+                } else {
+                    document.getElementById('active-title').textContent = 'Clientes';
+                    document.getElementById('messages-container').innerHTML = '<div class="card" style="text-align:center; margin-top:20px;"><p class="sub-text">No hay fichas de clientes. Toca <strong>+ Cliente</strong> arriba.</p></div>';
+                }
             } else if (mode === 'wa') {
                 if (ipadState.waContacts.length > 0) {
                     selectChat(ipadState.waContacts[0].id);
@@ -805,8 +851,9 @@
                 for (var j = 0; j < ipadState.clients.length; j++) {
                     var cl = ipadState.clients[j];
                     var cCls = (ipadState.activeId === cl.id) ? 'list-item active' : 'list-item';
+                    var badgeColor = cl.status === 'finalizado' ? '#34d399' : (cl.status === 'en_curso' ? '#38bdf8' : '#fbbf24');
                     html += '<div class="' + cCls + '" onclick="selectClientById(\'' + cl.id + '\')">' +
-                            '<div>' + cl.name + '</div>' +
+                            '<div class="flex items-center justify-between"><span>' + cl.name + '</span><span style="font-size:10px; color:' + badgeColor + ';">●</span></div>' +
                             '<div style="font-size:11px; color:#38bdf8; margin-top:4px;">' + cl.product + ' • USD ' + (cl.total || 0) + '</div>' +
                             '</div>';
                 }
@@ -863,7 +910,14 @@
             var box = document.getElementById('messages-container');
             box.innerHTML =
                 '<div class="quote-card">' +
-                    '<div style="font-size:19px; font-weight:bold; color:#ffffff;">' + c.name + '</div>' +
+                    '<div class="flex items-center justify-between" style="margin-bottom:6px;">' +
+                        '<div style="font-size:19px; font-weight:bold; color:#ffffff;">' + c.name + '</div>' +
+                        '<select onchange="updateClientStatusIpad(\'' + c.id + '\', this.value)" style="width:auto; height:34px; padding:4px 10px; margin:0; font-size:12px;">' +
+                            '<option value="pendiente"' + (c.status === 'pendiente' ? ' selected' : '') + '>🟡 Pendiente</option>' +
+                            '<option value="en_curso"' + (c.status === 'en_curso' ? ' selected' : '') + '>🔵 En Curso</option>' +
+                            '<option value="finalizado"' + (c.status === 'finalizado' ? ' selected' : '') + '>🟢 Finalizado</option>' +
+                        '</select>' +
+                    '</div>' +
                     '<div style="font-size:13px; color:#38bdf8; margin-bottom:14px;">' + (c.phone || 'Sin teléfono') + '</div>' +
                     '<div style="font-size:11px; color:#94a3b8; text-transform:uppercase;">Producto</div>' +
                     '<div style="font-size:16px; font-weight:bold; color:#ffffff; padding-bottom:12px; border-bottom:1px solid #1b3252; margin-bottom:6px;">' + c.product + '</div>' +
@@ -878,56 +932,155 @@
                     '<div class="flex justify-between" style="padding-top:14px; font-size:18px; font-weight:bold; color:#fbbf24;">' +
                         '<span>TOTAL:</span><span>USD ' + (c.total || 0) + '</span>' +
                     '</div>' +
+                    '<div class="flex" style="gap:8px; margin-top:16px; padding-top:12px; border-top:1px solid #1b3252;">' +
+                        '<button type="button" class="btn btn-blue btn-sm flex-1" onclick="openClientFormModal(\'' + c.id + '\')">✎ Editar Ficha</button>' +
+                        '<button type="button" class="btn btn-red btn-sm flex-1" onclick="deleteClientIpad(\'' + c.id + '\')">✕ Eliminar</button>' +
+                    '</div>' +
                 '</div>';
         }
 
-        function promptNewClient() {
-            var name = prompt('Nombre del cliente:');
-            if (!name) return;
-            var phone = prompt('Teléfono del cliente:', '+54 9 ');
-            var product = prompt('Producto / Mercadería:', 'Carga General');
-            var weight = prompt('Peso estimado (ej. 16.5 kg):', '-');
-            var fob = parseFloat(prompt('Valor FOB en USD:', '0')) || 0;
-            var freight = parseFloat(prompt('Flete en USD:', '0')) || 0;
-            var total = fob + freight;
+        function updateClientStatusIpad(id, newStatus) {
+            for (var i = 0; i < ipadState.clients.length; i++) {
+                if (ipadState.clients[i].id === id) {
+                    ipadState.clients[i].status = newStatus;
+                    renderSidebar();
+                    if (String(id).indexOf('cli-') !== 0) {
+                        var xhr = new XMLHttpRequest();
+                        xhr.open('PATCH', SUPABASE_URL + '/rest/v1/nefa_clients?id=eq.' + encodeURIComponent(id), true);
+                        xhr.setRequestHeader('apikey', SUPABASE_KEY);
+                        xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+                        xhr.setRequestHeader('Content-Type', 'application/json');
+                        xhr.send(JSON.stringify({ status: newStatus }));
+                    }
+                    break;
+                }
+            }
+        }
 
-            var newCli = {
-                id: 'cli-' + new Date().getTime(),
+        function openClientFormModal(clientId) {
+            var existing = null;
+            if (clientId) {
+                for (var i = 0; i < ipadState.clients.length; i++) {
+                    if (ipadState.clients[i].id === clientId) existing = ipadState.clients[i];
+                }
+            }
+            document.getElementById('client-form-title').textContent = existing ? 'Editar Ficha de Cliente' : 'Nueva Ficha de Cliente';
+            document.getElementById('cf-id').value = existing ? existing.id : '';
+            document.getElementById('cf-name').value = existing ? existing.name : '';
+            document.getElementById('cf-phone').value = existing ? (existing.phone || '') : '';
+            document.getElementById('cf-status').value = existing ? (existing.status || 'pendiente') : 'pendiente';
+            document.getElementById('cf-product').value = existing ? existing.product : '';
+            document.getElementById('cf-weight').value = existing ? (existing.weight || '-') : '';
+            document.getElementById('cf-volume').value = existing ? (existing.volume || '-') : '';
+            document.getElementById('cf-fob').value = existing ? (existing.fob || 0) : 0;
+            document.getElementById('cf-freight').value = existing ? (existing.freight || 0) : 0;
+            document.getElementById('cf-insurance').value = existing ? (existing.insurance || 0) : 0;
+            document.getElementById('cf-duties').value = existing ? (existing.duties || 0) : 0;
+            document.getElementById('cf-taxes').value = existing ? (existing.taxes || 0) : 0;
+            document.getElementById('client-form-modal').style.display = 'block';
+        }
+
+        function closeClientFormModal() {
+            document.getElementById('client-form-modal').style.display = 'none';
+        }
+
+        function saveClientForm() {
+            var id = document.getElementById('cf-id').value;
+            var name = document.getElementById('cf-name').value.replace(/^\s+|\s+$/g, '');
+            var product = document.getElementById('cf-product').value.replace(/^\s+|\s+$/g, '');
+            if (!name || !product) {
+                alert('Completa al menos el Nombre del Cliente y el Producto.');
+                return;
+            }
+            var fob = parseFloat(document.getElementById('cf-fob').value) || 0;
+            var freight = parseFloat(document.getElementById('cf-freight').value) || 0;
+            var insurance = parseFloat(document.getElementById('cf-insurance').value) || 0;
+            var duties = parseFloat(document.getElementById('cf-duties').value) || 0;
+            var taxes = parseFloat(document.getElementById('cf-taxes').value) || 0;
+            var total = fob + freight + insurance + duties + taxes;
+
+            var payload = {
                 name: name,
-                phone: phone || '-',
-                status: 'pendiente',
-                product: product || 'Mercadería',
-                weight: weight || '-',
-                volume: '-',
+                phone: document.getElementById('cf-phone').value.replace(/^\s+|\s+$/g, '') || '-',
+                status: document.getElementById('cf-status').value,
+                product: product,
+                weight: document.getElementById('cf-weight').value.replace(/^\s+|\s+$/g, '') || '-',
+                volume: document.getElementById('cf-volume').value.replace(/^\s+|\s+$/g, '') || '-',
                 modality: 'all_inclusive',
                 fob: fob,
                 freight: freight,
-                insurance: 0,
-                duties: 0,
-                taxes: 0,
+                insurance: insurance,
+                duties: duties,
+                taxes: taxes,
                 total: total
             };
-            ipadState.clients.unshift(newCli);
-            showClientDetail(newCli);
-            renderSidebar();
 
-            var xhr = new XMLHttpRequest();
-            xhr.open('POST', SUPABASE_URL + '/rest/v1/nefa_clients', true);
-            xhr.setRequestHeader('apikey', SUPABASE_KEY);
-            xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
-            xhr.setRequestHeader('Content-Type', 'application/json');
-            xhr.send(JSON.stringify([{
-                name: newCli.name,
-                phone: newCli.phone,
-                status: newCli.status,
-                product: newCli.product,
-                weight: newCli.weight,
-                volume: newCli.volume,
-                modality: newCli.modality,
-                fob: newCli.fob,
-                freight: newCli.freight,
-                total: newCli.total
-            }]));
+            closeClientFormModal();
+
+            if (id) {
+                for (var i = 0; i < ipadState.clients.length; i++) {
+                    if (ipadState.clients[i].id === id) {
+                        for (var k in payload) { ipadState.clients[i][k] = payload[k]; }
+                        showClientDetail(ipadState.clients[i]);
+                        break;
+                    }
+                }
+                renderSidebar();
+                if (String(id).indexOf('cli-') !== 0) {
+                    var xhr = new XMLHttpRequest();
+                    xhr.open('PATCH', SUPABASE_URL + '/rest/v1/nefa_clients?id=eq.' + encodeURIComponent(id), true);
+                    xhr.setRequestHeader('apikey', SUPABASE_KEY);
+                    xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+                    xhr.setRequestHeader('Content-Type', 'application/json');
+                    xhr.send(JSON.stringify(payload));
+                }
+            } else {
+                var newCli = { id: 'cli-' + new Date().getTime() };
+                for (var key in payload) { newCli[key] = payload[key]; }
+                ipadState.clients.unshift(newCli);
+                showClientDetail(newCli);
+                renderSidebar();
+
+                var xhrPost = new XMLHttpRequest();
+                xhrPost.open('POST', SUPABASE_URL + '/rest/v1/nefa_clients', true);
+                xhrPost.setRequestHeader('apikey', SUPABASE_KEY);
+                xhrPost.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+                xhrPost.setRequestHeader('Content-Type', 'application/json');
+                xhrPost.setRequestHeader('Prefer', 'return=representation');
+                xhrPost.onreadystatechange = function() {
+                    if (xhrPost.readyState === 4 && xhrPost.status >= 200 && xhrPost.status < 300) {
+                        try {
+                            var saved = JSON.parse(xhrPost.responseText);
+                            if (saved && saved[0]) newCli.id = saved[0].id;
+                        } catch (e) {}
+                    }
+                };
+                xhrPost.send(JSON.stringify([payload]));
+            }
+        }
+
+        function deleteClientIpad(id) {
+            if (!confirm('¿Seguro que deseas eliminar esta ficha de cliente?')) return;
+            var remaining = [];
+            for (var i = 0; i < ipadState.clients.length; i++) {
+                if (ipadState.clients[i].id !== id) remaining.push(ipadState.clients[i]);
+            }
+            ipadState.clients = remaining;
+            renderSidebar();
+            if (ipadState.clients.length > 0) {
+                showClientDetail(ipadState.clients[0]);
+            } else {
+                document.getElementById('active-title').textContent = 'Clientes';
+                document.getElementById('messages-container').innerHTML = '<div class="card" style="text-align:center; margin-top:20px;"><p class="sub-text">Ficha eliminada. Toca <strong>+ Cliente</strong> arriba para crear una nueva.</p></div>';
+            }
+
+            if (String(id).indexOf('cli-') !== 0) {
+                var xhr = new XMLHttpRequest();
+                xhr.open('DELETE', SUPABASE_URL + '/rest/v1/nefa_clients?id=eq.' + encodeURIComponent(id), true);
+                xhr.setRequestHeader('apikey', SUPABASE_KEY);
+                xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+                xhr.send();
+            }
         }
 
         function renderMessages() {
